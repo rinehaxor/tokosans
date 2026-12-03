@@ -1,0 +1,202 @@
+---
+import ContactRound from '@lucide/astro/icons/contact-round';
+import Download from '@lucide/astro/icons/download';
+import Eye from '@lucide/astro/icons/eye';
+import FileText from '@lucide/astro/icons/file-text';
+import ListPlus from '@lucide/astro/icons/list-plus';
+import NotebookPen from '@lucide/astro/icons/notebook-pen';
+import Plus from '@lucide/astro/icons/plus';
+import ReceiptText from '@lucide/astro/icons/receipt-text';
+import Store from '@lucide/astro/icons/store';
+import Trash2 from '@lucide/astro/icons/trash-2';
+import '../styles/invoice.css';
+---
+
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/favicon.svg" />
+    <title>Invoice Generator | TokoSans</title>
+  </head>
+  <body>
+    <header class="app-bar">
+      <div class="app-bar-inner">
+        <a class="app-brand" href="/" aria-label="Beranda TokoSans">
+          <img src="/favicon.svg" width="30" height="30" alt="" />
+          <img src="/logo-text-dark.png" width="88" height="21" alt="TokoSans" />
+        </a>
+        <a class="store-link" href="/"><Store size={16} aria-hidden="true" /> Kembali ke toko</a>
+      </div>
+    </header>
+
+    <main class="invoice-workspace">
+      <header class="workspace-header">
+        <div class="workspace-heading">
+          <div class="heading-icon"><ReceiptText size={27} aria-hidden="true" /></div>
+          <div>
+            <h1>Invoice Generator</h1>
+            <p>Buat invoice TokoSans untuk pelanggan Anda.</p>
+          </div>
+        </div>
+        <div class="workspace-actions">
+          <button class="button button-outline" type="button" id="new-invoice" disabled><Plus size={17} aria-hidden="true" /> Invoice baru</button>
+          <button class="button button-primary" type="submit" form="invoice-form" id="print-invoice" disabled><Download size={17} aria-hidden="true" /> Simpan PDF</button>
+        </div>
+      </header>
+
+      <div class="invoice-grid">
+        <form id="invoice-form" class="invoice-editor" method="dialog" autocomplete="off">
+          <section class="editor-card" aria-labelledby="details-heading">
+            <h2 id="details-heading"><FileText size={19} aria-hidden="true" /> Detail invoice</h2>
+            <div class="editor-fields">
+              <label class="field field-wide">
+                <span>Nomor invoice</span>
+                <input type="text" name="invoiceNumber" maxlength="60" pattern={String.raw`.*\S.*`} required />
+              </label>
+              <label class="field">
+                <span>Tanggal terbit</span>
+                <input type="date" name="issuedOn" required />
+              </label>
+              <label class="field">
+                <span>Jatuh tempo <small>Opsional</small></span>
+                <input type="date" name="dueOn" />
+              </label>
+            </div>
+          </section>
+
+          <section class="editor-card" aria-labelledby="customer-heading">
+            <h2 id="customer-heading"><ContactRound size={19} aria-hidden="true" /> Informasi pelanggan</h2>
+            <div class="editor-fields">
+              <label class="field field-wide">
+                <span>Nama pelanggan</span>
+                <input type="text" name="customer" maxlength="120" pattern={String.raw`.*\S.*`} placeholder="Nama orang atau perusahaan" required />
+              </label>
+              <label class="field field-wide">
+                <span>Email <small>Opsional</small></span>
+                <input type="email" name="customerEmail" maxlength="160" placeholder="nama@email.com" />
+              </label>
+              <label class="field field-wide">
+                <span>Alamat <small>Opsional</small></span>
+                <textarea name="customerAddress" rows="2" maxlength="300" placeholder="Alamat penagihan"></textarea>
+              </label>
+            </div>
+          </section>
+
+          <section class="editor-card" aria-labelledby="items-heading">
+            <h2 id="items-heading"><ListPlus size={19} aria-hidden="true" /> Item tagihan</h2>
+            <div class="item-list" id="invoice-items"></div>
+            <button class="button button-add" type="button" id="add-item"><Plus size={17} aria-hidden="true" /> Tambah item</button>
+          </section>
+
+          <section class="editor-card" aria-labelledby="payment-heading">
+            <h2 id="payment-heading"><NotebookPen size={19} aria-hidden="true" /> Pembayaran &amp; catatan</h2>
+            <div class="editor-fields">
+              <label class="field field-wide">
+                <span>Instruksi pembayaran <small>Opsional</small></span>
+                <textarea name="payment" rows="2" maxlength="600" placeholder="Metode pembayaran atau nomor rekening"></textarea>
+              </label>
+              <label class="field field-wide">
+                <span>Catatan <small>Opsional</small></span>
+                <textarea name="notes" rows="2" maxlength="600" placeholder="Pesan untuk pelanggan"></textarea>
+              </label>
+            </div>
+          </section>
+        </form>
+
+        <section class="preview-panel" aria-labelledby="preview-heading">
+          <header class="preview-header">
+            <h2 id="preview-heading"><Eye size={19} aria-hidden="true" /> Pratinjau invoice</h2>
+            <span>A4 · Potret</span>
+          </header>
+
+          <article class="invoice-paper" aria-label="Dokumen invoice">
+            <header class="paper-header">
+              <div class="paper-logo">
+                <img src="/favicon.svg" width="38" height="38" alt="" />
+                <img src="/logo-text-dark.png" width="100" height="24" alt="TokoSans" />
+              </div>
+              <div class="document-heading">
+                <h2>Invoice</h2>
+                <p data-preview="invoiceNumber">—</p>
+              </div>
+            </header>
+
+            <div class="paper-details">
+              <div>
+                <h3>Ditagihkan kepada</h3>
+                <p class="paper-customer" data-preview="customer">—</p>
+                <p class="paper-contact" data-preview="customerEmail" hidden></p>
+                <p class="paper-contact preserve-lines" data-preview="customerAddress" hidden></p>
+              </div>
+              <dl class="paper-dates">
+                <div>
+                  <dt>Tanggal terbit</dt>
+                  <dd data-preview="issuedOn">—</dd>
+                </div>
+                <div data-optional="dueOn" hidden>
+                  <dt>Jatuh tempo</dt>
+                  <dd data-preview="dueOn"></dd>
+                </div>
+              </dl>
+            </div>
+
+            <table class="paper-items">
+              <thead>
+                <tr>
+                  <th scope="col">Deskripsi</th>
+                  <th scope="col">Jml.</th>
+                  <th scope="col">Harga satuan</th>
+                  <th scope="col">Jumlah</th>
+                </tr>
+              </thead>
+              <tbody id="preview-items"></tbody>
+            </table>
+
+            <div class="paper-total">
+              <span>Total tagihan</span>
+              <strong data-preview="total">Rp0</strong>
+            </div>
+
+            <section class="paper-note" data-optional="payment" hidden>
+              <h3>Instruksi pembayaran</h3>
+              <p class="preserve-lines" data-preview="payment"></p>
+            </section>
+            <section class="paper-note" data-optional="notes" hidden>
+              <h3>Catatan</h3>
+              <p class="preserve-lines" data-preview="notes"></p>
+            </section>
+
+            <footer class="paper-footer">
+              <span>Terima kasih telah berbelanja.</span>
+              <span>tokosans.id</span>
+            </footer>
+          </article>
+
+          <p class="preview-hint">Pilih <strong>Simpan sebagai PDF</strong> pada dialog cetak browser.</p>
+        </section>
+      </div>
+    </main>
+
+    <template id="item-editor-template">
+      <div class="item-editor">
+        <label class="field item-description">
+          <span>Deskripsi item</span>
+          <input type="text" data-item="description" maxlength="200" pattern={String.raw`.*\S.*`} placeholder="Nama produk atau jasa" required />
+        </label>
+        <label class="field item-quantity">
+          <span>Qty</span>
+          <input type="number" data-item="quantity" inputmode="numeric" min="1" max="9999" value="1" required />
+        </label>
+        <label class="field item-price">
+          <span>Harga (Rp)</span>
+          <input type="number" data-item="price" inputmode="numeric" min="0" max="9999999999" placeholder="0" required />
+        </label>
+        <button class="remove-item" type="button" aria-label="Hapus item" title="Hapus item"><Trash2 size={16} aria-hidden="true" /></button>
+      </div>
+    </template>
+
+    <script src="../scripts/invoice.ts"></script>
+  </body>
+</html>

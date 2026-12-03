@@ -24,6 +24,7 @@ export const GET: APIRoute = async ({ request }) => {
   const staticPages: { path: string; changefreq?: string; priority?: string; lastmod?: string }[] = [
     { path: '/', changefreq: 'daily', priority: '1.0' },
     { path: '/blog', changefreq: 'daily', priority: '0.8' },
+    { path: '/snk', changefreq: 'weekly', priority: '0.6' },
     { path: '/syarat-ketentuan', changefreq: 'yearly', priority: '0.3' },
     { path: '/kebijakan-privasi', changefreq: 'yearly', priority: '0.3' },
     { path: '/kebijakan-refund', changefreq: 'yearly', priority: '0.3' },

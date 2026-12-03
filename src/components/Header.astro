@@ -21,6 +21,7 @@ const { activeNav } = Astro.props;
         <a href="/#cara-kerja" class:list={{ active: activeNav === 'cara-kerja' }}>Cara Kerja</a>
         <a href="/#faq" class:list={{ active: activeNav === 'faq' }}>Bantuan</a>
         <a href="/blog" class:list={{ active: activeNav === 'blog' }}>Blog</a>
+        <a href="/invoice">Invoice</a>
       </div>
 
       <div class="header-actions desktop-only">
@@ -49,6 +50,7 @@ const { activeNav } = Astro.props;
         <a href="/#cara-kerja" class="mobile-link"><span>Cara Kerja</span></a>
         <a href="/#faq" class="mobile-link"><span>Pusat Bantuan</span></a>
         <a href="/blog" class="mobile-link"><span>Blog &amp; Panduan</span></a>
+        <a href="/invoice" class="mobile-link"><span>Invoice</span></a>
       </div>
       <div class="mobile-drawer-cta">
         <a class="mobile-cta-btn" href="/#produk-premium"><span>Mulai Belanja Sekarang</span></a>
@@ -76,7 +78,7 @@ const { activeNav } = Astro.props;
   .header-logo-img { width: 32px; height: 32px; display: block; border-radius: 9px; object-fit: contain; }
   .header-logo-text { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 1.55rem; font-weight: 800; letter-spacing: -1.5px; color: #1e142e; line-height: 1; }
   .header-logo-text b { color: #7048e8; }
-  .header-links { display: flex; align-items: center; gap: 26px; }
+  .header-links { display: flex; align-items: center; gap: clamp(12px, 1.8vw, 26px); }
   .header-links a { color: #574d66; font-size: 0.9rem; font-weight: 700; text-decoration: none; padding: 6px 2px; transition: color 0.18s; }
   .header-links a:hover, .header-links a.active { color: #7048e8; }
   .header-actions { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }

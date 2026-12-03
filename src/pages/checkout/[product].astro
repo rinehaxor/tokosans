@@ -320,7 +320,7 @@ const breadcrumbSchema = {
               <h2>Tentang {product.name}</h2>
               <div class="faq-item"><b>Apa itu {product.name}?</b><p>{product.description || `${product.name} adalah layanan digital premium yang tersedia di tokosans. dengan akses instan setelah pembayaran berhasil.`}</p></div>
               <div class="faq-item"><b>Berapa lama masa aktif {product.name}?</b><p>Tersedia beberapa pilihan durasi mulai dari {packages[0]?.duration || product.duration}. Pilih paket yang sesuai kebutuhanmu pada langkah pemilihan paket.</p></div>
-              <div class="faq-item"><b>Apakah {product.name} bergaransi?</b><p>Ya, akun {product.name} dari tokosans. dilindungi garansi penuh (Repair/Replace) selama masa aktif langganan berlangsung.</p></div>
+              <div class="faq-item"><b>Apakah {product.name} bergaransi?</b><p>Ya, akun {product.name} dari tokosans. dilindungi garansi penuh (Repair/Replace) selama masa aktif langganan berlangsung. <a href={`/snk/${encodeURIComponent(product.id)}`}>Lihat ketentuan dan cara klaim.</a></p></div>
               <div class="faq-item"><b>Kapan akun {product.name} dikirim?</b><p>Setelah pembayaran QRIS terkonfirmasi, detail akun langsung tampil di layar dan dikirim otomatis ke email yang kamu daftarkan.</p></div>
             </section>
             <div class="safe"><span class="safe-mark">◇</span><span>Checkout diproses dengan referensi pesanan yang dapat kamu simpan.</span></div>

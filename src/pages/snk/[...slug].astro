@@ -1,0 +1,632 @@
+---
+import Header from '../../components/Header.astro';
+import Footer from '../../components/Footer.astro';
+import { getProducts, type ManagedProduct } from '../../lib/products';
+import { getProductPackages, getTopupProductIds } from '../../lib/packages';
+import { getSiteUrl } from '../../lib/site';
+
+interface ProductTerms {
+  accountType?: string;
+  duration: string;
+  devices?: string;
+  benefits?: string[];
+  activation: string[];
+  usage: string[];
+  warranty: string[];
+  attention?: string[];
+  claimUrl?: string;
+}
+
+interface TermsEntry {
+  id: string;
+  name: string;
+  category?: string;
+  publicTerms?: ProductTerms;
+  product?: ManagedProduct;
+}
+
+const capcutTerms: ProductTerms = {
+  accountType: 'Privat',
+  duration: '1 minggu / 1 bulan',
+  devices: 'Semua',
+  benefits: [
+    'Seluruh fitur CapCut Pro tersedia untuk anggota ruang kerja.',
+    'Kolaborasi pada proyek video di ruang kerja.',
+    'Penyimpanan cloud bersama untuk aset video.',
+    'Ekspor video resolusi tinggi tanpa tanda air.',
+  ],
+  activation: [
+    'Buka aplikasi atau situs resmi CapCut.',
+    'Pilih opsi Masuk.',
+    'Masukkan email dan kata sandi yang diberikan.',
+    'Pilih ruang kerja yang telah disiapkan.',
+    'Mulai gunakan CapCut untuk proyek video Anda.',
+  ],
+  usage: [
+    'Dilarang mengubah susunan keanggotaan ruang kerja.',
+    'Hormati file proyek milik pengguna lain di ruang kerja.',
+    'Dilarang mengubah kata sandi akun admin ruang kerja.',
+    'Gunakan fitur ekspor secara wajar.',
+  ],
+  warranty: [
+    'Garansi berlaku selama 25 hari jika akun kembali ke versi gratis (backfree).',
+    'Lampirkan tangkapan layar kendala pada aplikasi saat mengajukan klaim.',
+    'Admin menangani klaim pada jam operasional.',
+    'Kelalaian dalam mengelola file ruang kerja tidak tercakup dalam garansi.',
+  ],
+};
+
+const capcutEmailActivation = ['Masuk hanya melalui opsi Email di aplikasi CapCut. Hindari opsi Google.'];
+
+const capcutDailyTerms: ProductTerms = {
+  duration: '3 hari / 5 hari / 7 hari',
+  activation: capcutEmailActivation,
+  usage: [
+    'Durasi akses mengikuti paket yang dibeli.',
+    'Paket 7 hari dapat digunakan untuk masuk pada maksimal 1–2 perangkat.',
+    'Untuk paket 3 dan 5 hari, konfirmasi batas perangkat kepada admin.',
+    'Dilarang keras keluar lalu masuk kembali setelah akun diaktifkan.',
+  ],
+  warranty: [],
+};
+
+const capcutSharingName = 'CapCut Sharing 1 Bulan';
+const capcutSharingTerms: ProductTerms = {
+  accountType: 'Sharing',
+  duration: '1 bulan (25–30 hari)',
+  activation: capcutEmailActivation,
+  usage: [
+    'Maksimal masuk pada 1 perangkat.',
+    'Dilarang keras keluar lalu masuk kembali setelah akun diaktifkan.',
+  ],
+  warranty: ['Garansi berlaku selama 25 hari khusus untuk kendala backfree (akun kembali ke versi gratis).'],
+  attention: [
+    'Kendala diperbaiki maksimal dalam 1 × 24 jam.',
+    'Kendala akibat limit login tidak tercakup dalam garansi.',
+    'Kirim bukti tangkapan layar login dalam 1 × 24 jam agar garansi berlaku.',
+  ],
+};
+
+const primeVideoTerms: ProductTerms = {
+  accountType: 'Privat',
+  duration: '1 bulan',
+  devices: 'Semua',
+  benefits: [
+    'Akses berbagai film dan serial premium.',
+    'Tonton tayangan eksklusif Amazon Originals.',
+    'Pilih dari berbagai genre dan kategori.',
+    'Nikmati kualitas streaming hingga 4K UHD.',
+    'Tonton tayangan di berbagai perangkat.',
+  ],
+  activation: [
+    'Buka aplikasi atau situs resmi Prime Video.',
+    'Pilih opsi Log In atau Masuk.',
+    'Masukkan email dan kata sandi akun yang diberikan.',
+    'Selesaikan proses masuk sesuai petunjuk yang muncul.',
+    'Prime Video siap digunakan.',
+  ],
+  usage: [
+    'Maksimal masuk pada 2 perangkat.',
+    'Dilarang mengubah informasi akun.',
+    'Dilarang membagikan akses tanpa izin.',
+    'Hubungi admin jika mengalami kendala.',
+  ],
+  warranty: [
+    'Garansi berlaku untuk kendala backfree.',
+    'Lampirkan bukti kendala berupa tangkapan layar atau video.',
+    'Klaim diproses setelah verifikasi admin.',
+    'Garansi tidak berlaku jika ketentuan penggunaan dilanggar.',
+  ],
+};
+
+const spotifyTerms: ProductTerms = {
+  accountType: 'Privat',
+  duration: '1 bulan / 2 bulan',
+  devices: 'Semua',
+  benefits: [
+    'Dengarkan musik tanpa gangguan iklan.',
+    'Unduh lagu untuk didengarkan secara offline.',
+    'Lewati lagu tanpa batas.',
+    'Nikmati kualitas audio lebih tinggi.',
+    'Putar lagu sesuai keinginan tanpa mode acak.',
+  ],
+  activation: [
+    'Buka aplikasi atau situs resmi Spotify.',
+    'Pilih opsi Log In atau Masuk.',
+    'Masukkan email dan kata sandi akun yang diberikan.',
+    'Selesaikan proses masuk sesuai petunjuk yang muncul.',
+    'Spotify siap digunakan.',
+  ],
+  usage: [
+    'Maksimal masuk pada 1 perangkat.',
+    'Dilarang mengubah informasi akun.',
+    'Dilarang membagikan akses tanpa izin.',
+    'Hubungi admin jika mengalami kendala.',
+  ],
+  warranty: [
+    'Garansi berlaku untuk kendala backfree.',
+    'Lampirkan bukti kendala berupa tangkapan layar atau video.',
+    'Klaim diproses setelah verifikasi admin.',
+    'Garansi tidak berlaku jika ketentuan penggunaan dilanggar.',
+  ],
+  claimUrl: 'https://wa.me/6289630291313?text=Halo%20Admin%2C%20saya%20ingin%20klaim%20garansi%20Spotify%20Account',
+};
+
+const alightMotionTerms: ProductTerms = {
+  duration: '1 bulan',
+  activation: ['Masuk melalui opsi Email di aplikasi Alight Motion.'],
+  usage: ['Dilarang keras keluar lalu masuk kembali setelah akun diaktifkan.'],
+  warranty: ['Garansi berlaku selama 3 bulan.'],
+};
+
+const productTerms = [
+  { slug: 'capcut-harian', id: /^capcut\b.*-[357](?:d|-?hari)(?:-|$)/i, name: /^capcut\b.*\b[357]\s*hari\b/i, terms: capcutDailyTerms },
+  { slug: 'capcut-sharing', id: /^capcut\b.*\bsharing\b/i, name: /^capcut\b.*\bsharing\b/i, terms: capcutSharingTerms },
+  { slug: 'capcut', id: /^capcut(?:-|$)/i, name: /^capcut\b/i, terms: capcutTerms },
+  { slug: 'prime-video', id: /^prime-video(?:-|$)/i, name: /^(?:amazon\s+)?prime\s+video\b/i, terms: primeVideoTerms },
+  { slug: 'spotify', id: /^spotify(?:-|$)/i, name: /^spotify\b/i, terms: spotifyTerms },
+  { slug: 'alight-motion', id: /^alight-motion(?:-|$)/i, name: /^alight\s+motion\b/i, terms: alightMotionTerms },
+];
+
+const [catalog, topupIds] = await Promise.all([getProducts(), getTopupProductIds()]);
+const products: TermsEntry[] = catalog
+  .filter(product => product.active !== false && !topupIds.has(product.id))
+  .map(product => {
+    const publicTerms = productTerms.find(rule => rule.id.test(product.id) || rule.name.test(product.name.trim()))?.terms;
+    let name = product.name;
+    if (publicTerms === capcutSharingTerms) {
+      name = capcutSharingName;
+    } else if (publicTerms === capcutTerms) {
+      name = name.replace(/\s*[-–—]?\s*(?:\(\s*)?\b(?:team|tim)\b(?:\s*\))?/gi, '').trim();
+    }
+    return { id: product.id, name, category: product.category, publicTerms, product };
+  });
+
+const standaloneTerms = [
+  { id: 'alight-motion-1m', name: 'Alight Motion', publicTerms: alightMotionTerms },
+  { id: 'capcut-harian', name: 'CapCut 3, 5, dan 7 Hari', publicTerms: capcutDailyTerms },
+  { id: 'capcut-sharing-1m', name: capcutSharingName, publicTerms: capcutSharingTerms },
+];
+
+for (const entry of standaloneTerms) {
+  if (!products.some(product => product.publicTerms === entry.publicTerms)) products.push(entry);
+}
+products.sort((first, second) => first.name.localeCompare(second.name, 'id') || first.id.localeCompare(second.id, 'id'));
+
+const aliases = new Map(productTerms.map(rule => [rule.terms, rule.slug]));
+const reservedIds = new Set(products.map(product => product.id));
+const assignedSlugs = new Set<string>();
+const entries = products.map(product => {
+  const alias = product.publicTerms && aliases.get(product.publicTerms);
+  const slug = alias && !assignedSlugs.has(alias) && (!reservedIds.has(alias) || product.id === alias)
+    ? alias
+    : product.id;
+  assignedSlugs.add(slug);
+  return { ...product, slug, path: `/snk/${encodeURIComponent(slug)}` };
+});
+
+const requestedSlug = Astro.params.slug;
+const legacyProduct = Astro.url.searchParams.get('produk');
+const requested = requestedSlug ?? legacyProduct;
+const standaloneEntry = standaloneTerms.find(entry => entry.id === requested);
+const matchingEntry = entries.find(product => product.slug === requested)
+  ?? entries.find(product => product.id === requested)
+  ?? (standaloneEntry && entries.find(product => product.publicTerms === standaloneEntry.publicTerms));
+
+if ((requestedSlug || legacyProduct !== null) && !matchingEntry) {
+  return Astro.redirect('/snk', 302);
+}
+if (matchingEntry && (matchingEntry.slug !== requestedSlug || legacyProduct !== null)) {
+  return Astro.redirect(matchingEntry.path, 301);
+}
+
+const selected = matchingEntry ?? entries[0];
+const terms = selected?.publicTerms;
+const packages = selected?.product && !terms ? await getProductPackages(selected.product) : [];
+const durations = [...new Set(packages.filter(item => item.active && !item.requires_customer_no).map(item => item.duration.trim()).filter(Boolean))];
+const canonical = `${getSiteUrl(Astro.url.origin)}${matchingEntry?.path ?? '/snk'}`;
+
+const usage = terms?.usage ?? [
+  'Masa aktif akun mengikuti paket yang dipilih saat checkout.',
+  'Jaga data akun dan pengaturan langganan, termasuk pengaturan verifikasi dua langkah.',
+  'Jaga kerahasiaan kredensial dan gunakan akun sesuai batas perangkat pada paket.',
+];
+
+const warranty = terms?.warranty ?? [
+  'Garansi perbaikan atau penggantian berlaku selama masa aktif langganan sesuai ketentuan penggunaan akun.',
+  'Ajukan klaim dengan menyertakan nomor pesanan dan penjelasan kendala.',
+];
+---
+
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#7048e8" />
+    <meta name="description" content="Cek ketentuan penggunaan akun, masa aktif paket, dan cara klaim garansi produk TokoSans." />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+    <title>{matchingEntry ? `Ketentuan ${matchingEntry.name} | TokoSans` : 'Ketentuan & Garansi Produk | TokoSans'}</title>
+  </head>
+  <body>
+    <Header />
+    <main class="terms-shell">
+      <header class="terms-hero">
+        <h1>Ketentuan &amp; Garansi</h1>
+        <p>Pilih produk akun untuk melihat aturan penggunaan, masa aktif paket, dan cara klaim garansi.</p>
+      </header>
+
+      {selected ? (
+        <div class="terms-grid">
+          <aside class="product-panel" aria-labelledby="product-picker">
+            <h2 id="product-picker">Pilih produk</h2>
+            <div class="product-search" hidden>
+              <input id="terms-search" type="search" placeholder="Cari nama produk" aria-label="Cari nama produk" />
+            </div>
+            <nav aria-label="Produk akun TokoSans">
+              <ul class="product-list">
+                {entries.map(product => (
+                  <li data-product data-search={`${product.name} ${product.category ?? ''}`}>
+                    <a
+                      class="product-link"
+                      href={product.path}
+                      aria-current={product.id === selected.id ? 'page' : undefined}
+                    >
+                      <span class="product-name">{product.name}{product.category && <small>{product.category}</small>}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+            <p class="empty-search" role="status" hidden>Tidak ada produk yang cocok.</p>
+          </aside>
+
+          <article class="detail-panel" id="detail-produk" aria-labelledby="detail-heading" data-selected-product={matchingEntry ? '' : undefined}>
+            <header class="detail-header">
+              <div>
+                {selected.category && <p class="detail-category">{selected.category}</p>}
+                <h2 id="detail-heading">{selected.name}</h2>
+                {durations.length > 0 && <p class="package-durations">Pilihan masa aktif <strong>{durations.join(' · ')}</strong></p>}
+              </div>
+              <div class="detail-actions">
+                <button class="copy-terms" id="copy-terms" type="button" hidden>Salin S&amp;K</button>
+                {selected.product && <a class="package-link" href={`/checkout/${encodeURIComponent(selected.id)}`}>Lihat paket</a>}
+              </div>
+            </header>
+            <p id="copy-terms-status" class="copy-status" role="status"></p>
+
+            {terms && (
+              <section class="product-specs" aria-labelledby="specs-heading">
+                <h3 id="specs-heading">Detail produk</h3>
+                <dl>
+                  {terms.accountType && <div><dt>Tipe akun</dt><dd>{terms.accountType}</dd></div>}
+                  <div><dt>Durasi</dt><dd>{terms.duration}</dd></div>
+                  {terms.devices && <div><dt>Perangkat</dt><dd>{terms.devices}</dd></div>}
+                </dl>
+              </section>
+            )}
+
+            <div class="policy-grid">
+              {!!terms?.benefits?.length && (
+                <section class="policy-card" aria-labelledby="benefits-heading">
+                  <h3 id="benefits-heading">Manfaat paket</h3>
+                  <ul>{terms.benefits.map(benefit => <li>{benefit}</li>)}</ul>
+                </section>
+              )}
+              {terms && (
+                <section class="policy-card" aria-labelledby="activation-heading">
+                  <h3 id="activation-heading">Cara aktivasi</h3>
+                  <ol>{terms.activation.map(step => <li>{step}</li>)}</ol>
+                </section>
+              )}
+              <section class="policy-card" aria-labelledby="usage-heading">
+                <h3 id="usage-heading">Ketentuan penggunaan</h3>
+                <ul>{usage.map(rule => <li>{rule}</li>)}</ul>
+              </section>
+              {warranty.length > 0 && (
+                <section class="policy-card warranty" aria-labelledby="warranty-heading">
+                  <h3 id="warranty-heading">Garansi &amp; klaim</h3>
+                  <ul>{warranty.map(rule => <li>{rule}</li>)}</ul>
+                  {terms?.claimUrl ? (
+                    <a class="claim-link" href={terms.claimUrl}>Klaim via WhatsApp</a>
+                  ) : (
+                    <a class="claim-link" href={`mailto:hello@tokosans.id?subject=${encodeURIComponent(`Klaim garansi ${selected.name}`)}`}>Hubungi dukungan</a>
+                  )}
+                </section>
+              )}
+              {!!terms?.attention?.length && (
+                <section class="policy-card attention" aria-labelledby="attention-heading">
+                  <h3 id="attention-heading">Perhatian</h3>
+                  <ol>{terms.attention.map(rule => <li>{rule}</li>)}</ol>
+                </section>
+              )}
+            </div>
+
+            <footer class="detail-links" aria-label="Kebijakan TokoSans">
+              <a href="/syarat-ketentuan">Syarat &amp; Ketentuan lengkap</a>
+              <a href="/kebijakan-refund">Kebijakan Refund</a>
+            </footer>
+          </article>
+        </div>
+      ) : (
+        <div class="empty-products">
+          <h2>Belum ada produk akun</h2>
+          <a href="/syarat-ketentuan">Baca Syarat &amp; Ketentuan TokoSans</a>
+        </div>
+      )}
+    </main>
+    <Footer />
+  </body>
+</html>
+
+<script>
+  const search = document.querySelector<HTMLInputElement>('#terms-search');
+  const empty = document.querySelector<HTMLElement>('.empty-search');
+  const products = document.querySelectorAll<HTMLElement>('[data-product]');
+
+  if (search && empty) {
+    search.parentElement!.hidden = false;
+    search.addEventListener('input', () => {
+      const query = search.value.trim().toLocaleLowerCase('id');
+      for (const product of products) {
+        product.hidden = !product.dataset.search?.toLocaleLowerCase('id').includes(query);
+      }
+      empty.hidden = Array.from(products).some(product => !product.hidden);
+    });
+  }
+
+  const details = document.querySelector('#detail-produk');
+  if (details?.hasAttribute('data-selected-product') && (window.matchMedia('(max-width: 660px)').matches || window.location.hash === '#detail-produk')) {
+    details.scrollIntoView();
+    if (window.location.hash === '#detail-produk') {
+      history.replaceState(history.state, '', window.location.pathname + window.location.search);
+    }
+  }
+
+  function buildTermsText(article: Element) {
+    const title = article.querySelector('#detail-heading')?.textContent?.trim();
+    const durations = article.querySelector('.package-durations strong')?.textContent?.trim();
+    const blocks = [title ? `Syarat & Ketentuan ${title}` : 'Syarat & Ketentuan'];
+    if (durations) blocks.push(`Pilihan masa aktif: ${durations}`);
+
+    for (const section of article.querySelectorAll('section')) {
+      const lines = [section.querySelector('h3')?.textContent?.trim() ?? ''];
+      for (const field of section.querySelectorAll('dl > div')) {
+        const label = field.querySelector('dt')?.textContent?.trim();
+        const value = field.querySelector('dd')?.textContent?.trim();
+        if (label && value) lines.push(`${label}: ${value}`);
+      }
+      for (const list of section.querySelectorAll('ul, ol')) {
+        const ordered = list.tagName === 'OL';
+        Array.from(list.children).forEach((item, index) => {
+          lines.push(`${ordered ? `${index + 1}.` : '-'} ${item.textContent?.trim()}`);
+        });
+      }
+      const claim = section.querySelector<HTMLAnchorElement>('.claim-link');
+      if (claim) {
+        const destination = claim.protocol === 'mailto:' ? claim.pathname : claim.href;
+        lines.push(`${claim.textContent?.trim()}: ${destination}`);
+      }
+      blocks.push(lines.join('\n'));
+    }
+    return blocks.join('\n\n');
+  }
+
+  async function copyTerms(text: string, button: HTMLButtonElement) {
+    if (navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // Use the text selection fallback if the browser denies clipboard access.
+      }
+    }
+
+    const field = document.createElement('textarea');
+    field.value = text;
+    field.readOnly = true;
+    field.style.position = 'fixed';
+    field.style.top = '0';
+    field.style.left = '0';
+    field.style.opacity = '0';
+    document.body.append(field);
+    try {
+      field.select();
+      return document.execCommand('copy');
+    } catch {
+      return false;
+    } finally {
+      field.remove();
+      button.focus({ preventScroll: true });
+    }
+  }
+
+  const copyButton = document.querySelector<HTMLButtonElement>('#copy-terms');
+  const copyStatus = document.querySelector<HTMLElement>('#copy-terms-status');
+  if (details && copyButton && copyStatus) {
+    copyButton.hidden = false;
+    copyButton.addEventListener('click', async () => {
+      copyStatus.textContent = '';
+      const copied = await copyTerms(buildTermsText(details), copyButton);
+      copyStatus.textContent = copied ? 'S&K disalin.' : 'Gagal menyalin. Pilih teks S&K untuk menyalinnya secara manual.';
+    });
+  }
+</script>
+
+<style>
+  :global(body) {
+    margin: 0;
+    background: #f8f7fc;
+    color: #231936;
+    font-family: 'DM Sans', system-ui, sans-serif;
+  }
+
+  .terms-shell {
+    --ink: #231936;
+    --muted: #655a76;
+    --accent: #5734bd;
+    --line: #e7dfef;
+    --violet-light: #f2edff;
+    --heading-font: 'Plus Jakarta Sans', system-ui, sans-serif;
+    box-sizing: border-box;
+    max-width: 1180px;
+    min-height: 68vh;
+    margin: 0 auto;
+    padding: 32px 24px 64px;
+  }
+
+  .terms-shell *, .terms-shell *::before { box-sizing: border-box; }
+  .terms-shell [hidden] { display: none; }
+  .terms-shell h1, .terms-shell h2, .terms-shell h3, .terms-shell p { margin: 0; }
+  .terms-shell :is(a, input, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+  .terms-hero {
+    padding: clamp(28px, 5vw, 56px);
+    border-radius: 24px;
+    color: white;
+    background: radial-gradient(ellipse at 95% 0%, #6142a9, transparent 55%), linear-gradient(115deg, #281745, #3e246b);
+  }
+
+  .terms-hero h1 {
+    font: 800 clamp(2rem, 5vw, 3.5rem)/1.13 var(--heading-font);
+    letter-spacing: -.055em;
+  }
+
+  .terms-hero p { max-width: 50ch; margin-top: 12px; color: #eee7fa; line-height: 1.6; }
+  .terms-grid {
+    display: grid;
+    grid-template-columns: minmax(225px, 1fr) minmax(0, 2.6fr);
+    gap: 20px;
+    align-items: start;
+    margin-top: 22px;
+  }
+
+  .product-panel, .detail-panel, .empty-products {
+    padding: 22px;
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: white;
+    box-shadow: 0 4px 16px #27174508;
+  }
+
+  .product-panel h2 { margin-bottom: 14px; font: 800 1.05rem/1.3 var(--heading-font); }
+
+  .product-search { margin-bottom: 12px; }
+  .product-search input {
+    width: 100%;
+    min-width: 0;
+    padding: 10px 12px;
+    border-radius: 9px;
+    border: 1px solid var(--line);
+    background: #faf8fe;
+    color: var(--ink);
+    font: inherit;
+  }
+  .product-search input::placeholder { color: var(--muted); }
+
+  .product-list { display: grid; gap: 4px; margin: 0 -4px; padding: 4px; list-style: none; max-height: 414px; overflow-y: auto; }
+  .product-link {
+    display: block;
+    padding: 9px 12px;
+    border: 1px solid transparent;
+    border-radius: 11px;
+    color: var(--ink);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .product-link:hover, .product-link[aria-current='page'] { background: var(--violet-light); color: var(--accent); }
+  .product-link[aria-current='page'] { border-color: #e2d7fb; }
+  .product-name { font-size: .9375rem; font-weight: 700; }
+  .product-name small { display: block; margin-top: 2px; color: var(--muted); font-size: .8125rem; font-weight: 500; }
+  .empty-search { padding-block: 6px; color: var(--muted); font-size: .9375rem; }
+
+  .detail-panel { padding: clamp(20px, 3vw, 34px); scroll-margin-top: 90px; }
+  .detail-header { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
+  .detail-header h2 {
+    margin-top: 4px;
+    font: 800 clamp(1.7rem, 3.6vw, 2.45rem)/1.15 var(--heading-font);
+    letter-spacing: -.045em;
+    overflow-wrap: anywhere;
+  }
+
+  .detail-category { color: var(--accent); font-size: .875rem; font-weight: 700; }
+  .detail-header .package-durations { margin-top: 9px; color: var(--muted); font-size: .9375rem; }
+  .package-durations strong { margin-left: 4px; color: var(--ink); }
+
+  .detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .package-link, .claim-link, .copy-terms {
+    display: inline-flex;
+    align-items: center;
+    padding: 9px 14px;
+    min-height: 42px;
+    border-radius: 9px;
+    font-size: .875rem;
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .package-link { background: var(--accent); color: white; }
+  .package-link:hover { background: #452594; }
+  .copy-terms {
+    border: 1px solid #e2d7fb;
+    background: white;
+    color: var(--accent);
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .copy-terms:hover { background: var(--violet-light); }
+  .detail-panel .copy-status:not(:empty) { margin-top: 10px; color: var(--muted); font-size: .875rem; }
+  .product-specs { margin-top: 22px; padding: 16px 0 0; border-top: 1px solid var(--line); }
+  .product-specs dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+    gap: 12px;
+    margin: 12px 0 0;
+  }
+  .product-specs dl div { padding: 10px 12px; border-radius: 9px; background: #f8f5ff; }
+  .product-specs dt { color: var(--muted); font-size: .875rem; }
+  .product-specs dd { margin: 2px 0 0; font-weight: 700; }
+  .policy-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 24px; }
+  .policy-card { padding: 19px; border-radius: 14px; border: 1px solid #e9e0f6; background: #fbf9ff; }
+  .policy-card.warranty { border-color: #d6ede5; background: #f6fcfa; }
+  .policy-card.attention { border-color: #f1dbb7; background: #fffbf2; }
+  .policy-card h3, .product-specs h3 { font: 800 1.05rem/1.4 var(--heading-font); }
+  .policy-card :is(ul, ol) { display: grid; gap: 8px; margin: 9px 0 0; padding-left: 20px; color: #504460; line-height: 1.55; }
+  .policy-card li::marker { color: var(--accent); }
+  .warranty li::marker { color: #196c58; }
+  .attention li::marker { color: #8b541a; }
+  .claim-link { margin-top: 14px; background: #e2f5ee; color: #185944; }
+  .claim-link:hover { background: #d1eee4; }
+
+  .detail-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 24px;
+    margin-top: 22px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+  }
+  .detail-links a, .empty-products a { color: var(--accent); font-size: .875rem; font-weight: 700; text-underline-offset: 3px; }
+  .empty-products { margin-top: 22px; }
+  .empty-products h2 { margin-bottom: 10px; font: 800 1.15rem/1.4 var(--heading-font); }
+
+  @media (max-width: 860px) {
+    .terms-grid { grid-template-columns: minmax(190px, 1fr) minmax(0, 2fr); }
+    .policy-grid { grid-template-columns: 1fr; }
+  }
+
+  @media (max-width: 660px) {
+    .terms-shell { padding: 20px 16px 44px; }
+    .terms-hero { border-radius: 17px; padding: 24px; }
+    .terms-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 16px; }
+    .product-panel, .detail-panel { border-radius: 16px; padding: 16px; }
+    .product-list { max-height: 240px; }
+    .detail-panel { scroll-margin-top: 76px; }
+    .policy-grid { margin-top: 18px; }
+  }
+</style>
