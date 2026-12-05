@@ -2,7 +2,7 @@
 import Header from '../../components/Header.astro';
 import Footer from '../../components/Footer.astro';
 import { getProducts, type ManagedProduct } from '../../lib/products';
-import { getProductPackages, getTopupProductIds } from '../../lib/packages';
+import { getProductPackages, getTopupCatalog, isTopupPackage } from '../../lib/packages';
 import { getSiteUrl } from '../../lib/site';
 
 interface ProductTerms {
@@ -168,9 +168,12 @@ const productTerms = [
   { slug: 'alight-motion', id: /^alight-motion(?:-|$)/i, name: /^alight\s+motion\b/i, terms: alightMotionTerms },
 ];
 
-const [catalog, topupIds] = await Promise.all([getProducts(), getTopupProductIds()]);
+const [catalog, topupCatalog] = await Promise.all([getProducts(), getTopupCatalog()]);
 const products: TermsEntry[] = catalog
-  .filter(product => product.active !== false && !topupIds.has(product.id))
+  .filter((product) => {
+    const packages = topupCatalog.get(product.id);
+    return product.active !== false && (!packages?.hasTopup || packages.hasPremium);
+  })
   .map(product => {
     const publicTerms = productTerms.find(rule => rule.id.test(product.id) || rule.name.test(product.name.trim()))?.terms;
     let name = product.name;
@@ -222,7 +225,7 @@ if (matchingEntry && (matchingEntry.slug !== requestedSlug || legacyProduct !== 
 
 const selected = matchingEntry ?? entries[0];
 const terms = selected?.publicTerms;
-const packages = selected?.product && !terms ? await getProductPackages(selected.product) : [];
+const packages = selected?.product && !terms ? (await getProductPackages(selected.product)).filter((item) => !isTopupPackage(item)) : [];
 const durations = [...new Set(packages.filter(item => item.active && !item.requires_customer_no).map(item => item.duration.trim()).filter(Boolean))];
 const canonical = `${getSiteUrl(Astro.url.origin)}${matchingEntry?.path ?? '/snk'}`;
 

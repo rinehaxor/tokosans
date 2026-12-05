@@ -1,58 +1,44 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { APIRoute } from 'astro';
 import { getSupabaseAdmin } from '../../../../lib/supabase';
-import { isDigiflazzCancelled, isDigiflazzSuccessful } from '../../../../lib/digiflazz';
-import { assignAccount, triggerEmailDelivery, triggerOrderNotifications } from '../../../../lib/order-fulfillment';
+import { applyDigiflazzUpdate } from '../../../../lib/topup';
 
-export const POST: APIRoute = async ({ request }) => {
-  const token = request.headers.get('x-webhook-token') ?? new URL(request.url).searchParams.get('token');
-  const configuredToken = import.meta.env.DIGIFLAZZ_WEBHOOK_TOKEN;
-  if (!import.meta.env.DEV && (!configuredToken || token !== configuredToken)) return new Response('Unauthorized', { status: 401 });
+function matches(actual: string, expected: string) {
+  const left = Buffer.from(actual);
+  const right = Buffer.from(expected);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+export const POST: APIRoute = async ({ request, url }) => {
+  const body = Buffer.from(await request.arrayBuffer());
+  const secret = process.env.DIGIFLAZZ_WEBHOOK_SECRET ?? import.meta.env.DIGIFLAZZ_WEBHOOK_SECRET;
+  const token = process.env.DIGIFLAZZ_WEBHOOK_TOKEN ?? import.meta.env.DIGIFLAZZ_WEBHOOK_TOKEN;
+  const providedToken = request.headers.get('x-webhook-token') ?? url.searchParams.get('token') ?? '';
+  const signature = request.headers.get('x-hub-signature') ?? '';
+
+  const authorized = secret
+    ? matches(signature, 'sha1=' + createHmac('sha1', secret).update(body).digest('hex'))
+    : Boolean(token && matches(providedToken, token));
+  if (!authorized) return new Response('Unauthorized', { status: 401 });
+  if (request.headers.get('x-digiflazz-event') === 'ping') return new Response('OK');
+
+  let payload;
   try {
-    const payload = await request.json() as Record<string, unknown>;
-    // Digiflazz sends data directly, not nested in .data
-    const data = payload as Record<string, unknown>;
-    const reference = String(data.ref_id ?? data.reference_id ?? data.order_id ?? payload.ref_id ?? payload.reference_id ?? payload.order_id ?? '');
-    const status = String(data.status ?? payload.status ?? '');
-    const transactionId = String(data.transaction_id ?? payload.transaction_id ?? '');
-    if (!reference) {
-      return new Response('Missing reference', { status: 400 });
-    }
+    payload = JSON.parse(body.toString('utf8'));
+  } catch {
+    return new Response('Invalid JSON', { status: 400 });
+  }
 
-    const db = getSupabaseAdmin();
-    const { data: payment, error: paymentError } = await db.from('payments').select('id,order_id,status').eq('reference_id', reference).single();
-    if (paymentError || !payment) return new Response('Unknown reference', { status: 404 });
+  const { ref_id, buyer_sku_code, customer_no, status, sn } = payload?.data ?? payload ?? {};
+  if (![ref_id, buyer_sku_code, customer_no, status].every((value) => typeof value === 'string' && value.trim())) {
+    return new Response('Invalid transaction', { status: 400 });
+  }
 
-    if (isDigiflazzSuccessful(status)) {
-      const { data: updated, error: updateError } = await db
-        .from('payments')
-        .update({ status: 'paid', provider_transaction_id: transactionId || null, paid_at: new Date().toISOString() })
-        .eq('id', payment.id)
-        .neq('status', 'paid')
-        .select('id');
-      if (updateError) throw updateError;
-
-      if (updated && updated.length > 0) {
-        const { error: orderError } = await db.from('orders').update({ status: 'paid' }).eq('id', payment.order_id).neq('status', 'paid');
-        if (orderError) throw orderError;
-        // Kirim notifikasi WA pesanan baru & alert low stock ke admin
-        triggerOrderNotifications(db, payment.order_id, reference).catch((e) => console.error('[WA] triggerOrderNotifications error:', e));
-      }
-
-      const webhookAccount = await assignAccount(db, payment.order_id);
-      triggerEmailDelivery(db, payment.order_id, webhookAccount).catch((e) => console.error('[Email] triggerEmailDelivery error:', e));
-
-      return new Response('OK', { status: 200 });
-    }
-
-    if (isDigiflazzCancelled(status)) {
-      if (payment.status === 'pending') {
-        await db.from('payments').update({ status: 'cancelled', qr_string: null, qr_image_url: null }).eq('id', payment.id);
-        await db.from('orders').update({ status: 'cancelled' }).eq('id', payment.order_id);
-      }
-      return new Response('OK', { status: 200 });
-    }
-
-    console.info('Digiflazz webhook ignored', { reference, status });
-    return new Response('Ignored', { status: 200 });
-  } catch (error) { console.error(error); return new Response('Invalid callback', { status: 400 }); }
+  try {
+    await applyDigiflazzUpdate(getSupabaseAdmin(), { ref_id, buyer_sku_code, customer_no, status, sn: typeof sn === 'string' ? sn : undefined });
+    return new Response('OK');
+  } catch (error) {
+    console.error('[Digiflazz webhook]', error);
+    return new Response('Failed to update transaction', { status: 500 });
+  }
 };

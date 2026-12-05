@@ -1,7 +1,9 @@
 ---
 import { formatRupiah } from '../../lib/catalog';
 import { getProduct } from '../../lib/products';
-import { getProductPackages } from '../../lib/packages';
+import { getProductPackages, isTopupPackage } from '../../lib/packages';
+import { isDigiflazzConfigured } from '../../lib/digiflazz';
+import { getTopupDestination, zoneIdPattern } from '../../lib/topup-destination';
 import { getSupabaseAdmin } from '../../lib/supabase';
 import { getSiteUrl } from '../../lib/site';
 import CheckoutButton from '../../components/CheckoutButton';
@@ -13,12 +15,12 @@ const siteUrl = getSiteUrl(Astro.url.origin);
 const id = Astro.params.product;
 const product = id ? await getProduct(id) : undefined;
 
-if (!product) return Astro.redirect('/');
-const packages = (await getProductPackages(product)).filter((item) => item.active);
-// Halaman ini khusus top up Digiflazz: minimal satu paket punya SKU.
-const topupPackages = packages.filter((item) => item.digiflazz_sku);
-if (!topupPackages.length) return Astro.redirect(`/checkout/${encodeURIComponent(product.id)}`, 301);
-const customerNoLabel = packages.find((item) => item.requires_customer_no === true)?.customer_no_label?.trim() || 'User ID game';
+if (!product || product.active === false) return Astro.redirect('/topup');
+const packages = (await getProductPackages(product)).filter(isTopupPackage);
+if (!packages.length) return Astro.redirect(`/checkout/${encodeURIComponent(product.id)}`, 301);
+const topupPackages = packages.filter((item) => item.active);
+if (!topupPackages.length) return Astro.redirect('/topup');
+const available = isDigiflazzConfigured();
 
 // Hitung transaksi top up sukses per SKU (urutan paket terlaris) + gambar produk
 let skuCounts: Record<string, number> = {};
@@ -27,7 +29,8 @@ try {
   const db = getSupabaseAdmin();
   const { data: inventory } = await db.from('inventory').select('stock,active,image_url').eq('product_id', product.id).maybeSingle();
   if (inventory?.image_url) productImage = inventory.image_url;
-  const { data: items } = await db.from('order_items').select('digiflazz_sku, orders!inner(status)').eq('product_id', product.id).in('orders.status', ['paid', 'completed']);
+  const { data: items } = await db.from('order_items').select('digiflazz_sku').eq('product_id', product.id)
+    .in('digiflazz_status', ['success', 'Sukses', 'sukses', 'Success']);
   for (const item of items ?? []) {
     const sku = (item as { digiflazz_sku?: string | null }).digiflazz_sku;
     if (sku) skuCounts[sku] = (skuCounts[sku] ?? 0) + 1;
@@ -37,23 +40,27 @@ try {
 // Paket terlaris ditampilkan pertama
 const preferredFirstIndex = topupPackages.reduce((best, item, index) => ((skuCounts[item.digiflazz_sku!] ?? 0) > (skuCounts[topupPackages[best]?.digiflazz_sku!] ?? 0) ? index : best), 0);
 const firstSelectedIndex = preferredFirstIndex;
+const packageData = topupPackages.map((item) => ({
+  id: item.id, duration: item.duration, price: item.price, destination: getTopupDestination(product, item),
+}));
+const initialDestination = packageData[firstSelectedIndex].destination;
+const needsZone = initialDestination.format === 'mobile_legends';
 
 const benefits = [
-  ['Proses otomatis 24/7', 'Saldo dikirim ke akun gamemu segera setelah pembayaran terkonfirmasi.'],
-  ['Tanpa perlu login', 'Cukup masukkan User ID/ID akun game — akunmu tetap aman penuh.'],
+  ['Proses otomatis 24/7', 'Top up diteruskan setelah pembayaran terkonfirmasi.'],
+  ['Tanpa perlu login', 'Cukup masukkan ID atau nomor tujuan sesuai produk.'],
   ['Harga transparan', 'Total pembayaran sesuai nominal paket yang kamu pilih, tanpa biaya tersembunyi.'],
   ['Pembayaran QRIS', 'Bayar via e-wallet (Dana, GoPay, OVO, ShopeePay) atau mobile banking.'],
 ];
 
 const topupFaqs = [
-  ['Berapa lama proses top up?', 'Setelah pembayaran QRIS terkonfirmasi otomatis, saldo diteruskan ke server game. Umumnya masuk dalam hitungan detik hingga beberapa menit.'],
-  ['Bagaimana jika salah memasukkan User ID?', 'Pastikan ID benar sebelum membayar — top up ke ID yang salah tidak dapat dibatalkan atau dana dikembalikan. Untuk Mobile Legends, tulis format User ID(Server), contoh: 12345678(2345).'],
-  ['Apakah saya perlu memberikan password akun?', 'Tidak pernah. Kami hanya membutuhkan User ID/ID tujuan yang terlihat di profil gamemu.'],
-  ['Bagaimana cara cek status pesanan?', 'Simpan halaman pembayaran atau gunakan fitur Cek Pesanan dengan email kamu untuk melihat status top up secara realtime.'],
+  ['Berapa lama proses top up?', 'Top up diproses setelah pembayaran QRIS terkonfirmasi. Status pengiriman tersedia di halaman pembayaran.'],
+  ['Bagaimana jika salah memasukkan ID tujuan?', 'Periksa ID atau nomor tujuan sebelum membayar. Top up yang sudah berhasil dikirim tidak bisa dibatalkan.'],
+  ['Bagaimana cara cek status pesanan?', 'Buka kembali halaman pembayaran dari fitur Cek Pesanan.'],
 ];
 
 const canonicalUrl = `${siteUrl}/topup/${encodeURIComponent(product.id)}`;
-const metaDescription = `Top up ${product.name} murah, legal & proses instan di tokosans. Cukup masukkan User ID, bayar QRIS, saldo langsung masuk otomatis 24/7.`;
+const metaDescription = `Top up ${product.name} di tokosans. Pilih nominal, isi ID atau nomor tujuan, dan bayar dengan QRIS.`;
 
 const productSchema = {
   '@context': 'https://schema.org',
@@ -67,10 +74,9 @@ const productSchema = {
     '@type': 'Offer',
     'url': canonicalUrl,
     'priceCurrency': 'IDR',
-    'price': product.price,
-    'priceValidUntil': '2026-12-31',
+    'price': topupPackages[0].price,
     'itemCondition': 'https://schema.org/NewCondition',
-    'availability': 'https://schema.org/InStock',
+    'availability': available ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
     'seller': { '@type': 'Organization', 'name': 'tokosans.', 'url': siteUrl }
   }
 };
@@ -80,12 +86,12 @@ const breadcrumbSchema = {
   '@type': 'BreadcrumbList',
   'itemListElement': [
     { '@type': 'ListItem', 'position': 1, 'name': 'Home', 'item': siteUrl },
-    { '@type': 'ListItem', 'position': 2, 'name': 'Top-Up Game', 'item': `${siteUrl}/#produk` },
+    { '@type': 'ListItem', 'position': 2, 'name': 'Top Up', 'item': `${siteUrl}/topup` },
     { '@type': 'ListItem', 'position': 3, 'name': product.name, 'item': canonicalUrl }
   ]
 };
 ---
----
+<!doctype html>
 <html lang="id">
   <head>
     <meta charset="utf-8" />
@@ -186,8 +192,11 @@ const breadcrumbSchema = {
     .field input { width:100%; height:47px; padding:0 13px; border:1px solid #ded9e7; border-radius:10px; color:var(--ink); font:inherit; outline:none; }
     .field input:focus { border-color:#a78bfa; box-shadow:0 0 0 3px #7048e81e; }
     .field-help { margin:7px 0 0; color:#81778c; font-size:.74rem; }
-    .game-id-field { grid-column:1/-1; }
-    .game-id-field input { letter-spacing:.4px; font-weight:600; }
+    .destination-fields { grid-column:1/-1; display:grid; gap:12px; }
+    .destination-fields[data-format="mobile_legends"] { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .destination-fields input { letter-spacing:.4px; font-weight:600; }
+    .destination-fields label[hidden] { display:none; }
+    .destination-fields .field-help { grid-column:1/-1; margin:0; }
     .payment-option { display:flex; align-items:center; gap:13px; padding:14px; border:1px solid #a78bfa; border-radius:12px; background:#faf7ff; color:#3d2a6e; font-size:.86rem; font-weight:700; }
     .qris { display:grid; place-items:center; width:43px; height:32px; border:1px solid #d8e2f8; border-radius:7px; background:#fff; color:#1d2636; font:800 .69rem 'Plus Jakarta Sans'; letter-spacing:-1px; }
     .payment-option small { display:block; margin-top:3px; color:#75829a; font-weight:500; }
@@ -217,9 +226,9 @@ const breadcrumbSchema = {
   </style>
   <body>
     <div class="page">
-      <Header />
+      <Header activeNav="topup" />
       <main class="shell">
-        <nav class="crumb" aria-label="Breadcrumb"><a href="/">Beranda</a><span>/</span><a href="/#topup">Top-Up Game</a><span>/</span><strong>{product.name}</strong></nav>
+        <nav class="crumb" aria-label="Breadcrumb"><a href="/">Beranda</a><span>/</span><a href="/topup">Top Up</a><span>/</span><strong>{product.name}</strong></nav>
         <div class="layout">
           <aside class="side">
             <section class="card product-card">
@@ -229,10 +238,6 @@ const breadcrumbSchema = {
                 </div>
                 <div class="card-title-group">
                   <h1 class="product-name">{product.name}</h1>
-                  <div class="card-rating">
-                    <span class="star">★</span>
-                    <span>4.9 · Proses instan</span>
-                  </div>
                 </div>
               </div>
               <p class="product-desc">{product.description}</p>
@@ -246,16 +251,35 @@ const breadcrumbSchema = {
               <h2>Top up {product.name}</h2>
               {topupFaqs.map(([question, answer]) => <div class="faq-item"><b>{question}</b><p>{answer}</p></div>)}
             </section>
-            <div class="safe"><span class="safe-mark">◈</span><span>Top up diproses otomatis 24/7 langsung ke server game setelah pembayaran terkonfirmasi.</span></div>
           </aside>
-          <form class="flow" action="/api/checkout" method="post" data-product-title={product.name}>
+          {available ? <form class="flow" action="/api/checkout" method="post" data-product-title={product.name}>
             <input type="hidden" name="productId" value={product.id} />
             <input type="hidden" name="paymentMethod" value="tokopay" />
             <section class="card step"><div class="step-head"><span class="number">1</span>Pilih nominal</div><div class="step-body"><span class="choice-label">Nominal tersedia</span><div class="package-list">{topupPackages.map((item, index) => {
               const sold = skuCounts[item.digiflazz_sku!] ?? 0;
               return <label class="choice"><input type="radio" checked={index === firstSelectedIndex} required name="packageId" value={item.id} /><span><span>{item.name}{item.name.trim().toLowerCase() !== item.duration.trim().toLowerCase() && <small>{item.duration}</small>}{sold > 0 && <span class="pkg-note">Terjual {sold}x</span>}</span><b>{formatRupiah(item.price)}</b></span></label>;
             })}</div></div></section>
-            <section class="card step"><div class="step-head"><span class="number">2</span>Data akun game &amp; pembeli</div><div class="step-body"><div class="form-grid"><label class="field game-id-field"><span class="field-label">{customerNoLabel}</span><input required name="customer_no" placeholder="cth: 12345678(2345)" /><p class="field-help">Pastikan ID benar — top up tidak dapat dibatalkan setelah diproses. Mobile Legends: tulis User ID(Server).</p></label><label class="field"><span class="field-label">Nama lengkap</span><input required name="name" autocomplete="name" placeholder="Masukkan nama lengkap" /><p class="field-help">Untuk mengenali pesananmu.</p></label><label class="field"><span class="field-label">Alamat email</span><input required type="email" name="email" autocomplete="email" placeholder="pembeli@email.com" /><p class="field-help">Info pesanan dikirim ke email ini.</p></label></div></div></section>
+            <section class="card step">
+              <div class="step-head"><span class="number">2</span>Tujuan top up &amp; data pembeli</div>
+              <div class="step-body form-grid">
+                <div class="destination-fields" id="destination-fields" data-format={initialDestination.format}>
+                  <label class="field">
+                    <span class="field-label" id="customer-no-label">{initialDestination.label}</span>
+                    <input required name="customer_no" minlength="4" maxlength={initialDestination.maxLength}
+                      inputmode={initialDestination.pattern ? 'numeric' : 'text'} pattern={initialDestination.pattern || undefined}
+                      placeholder={initialDestination.placeholder} aria-describedby="destination-help" autocapitalize="none" spellcheck="false" />
+                  </label>
+                  <label class="field" id="zone-field" hidden={!needsZone}>
+                    <span class="field-label">Zone ID (Server)</span>
+                    <input name="zone_id" required={needsZone} disabled={!needsZone} inputmode="numeric" pattern={zoneIdPattern}
+                      maxlength="32" placeholder="1234" aria-describedby="destination-help" />
+                  </label>
+                  <p class="field-help" id="destination-help" aria-live="polite">{initialDestination.help}</p>
+                </div>
+                <label class="field"><span class="field-label">Nama lengkap</span><input required name="name" autocomplete="name" placeholder="Masukkan nama lengkap" /></label>
+                <label class="field"><span class="field-label">Alamat email</span><input required type="email" name="email" autocomplete="email" placeholder="pembeli@email.com" /><p class="field-help">Gunakan email ini untuk mencari pesananmu.</p></label>
+              </div>
+            </section>
             <div class="payment-option"><div class="qris">QRIS</div><div>Pembayaran otomatis<small>Scan dari e-wallet (Dana, GoPay, OVO, ShopeePay) atau mobile banking setelah pesanan dibuat.</small></div></div>
             <section class="card step"><div class="step-head"><span class="number">3</span>Ringkasan pembayaran</div><div class="summary-body">
               <div class="summary-row"><span id="summary-name" data-product-title={product.name} data-package-name={topupPackages[firstSelectedIndex]?.duration}>{product.name} · {topupPackages[firstSelectedIndex]?.duration}</span><b id="summary-price" data-package-price={topupPackages[firstSelectedIndex]?.price}>{formatRupiah(topupPackages[firstSelectedIndex]?.price ?? product.price)}</b></div>
@@ -265,9 +289,44 @@ const breadcrumbSchema = {
               <CheckoutButton client:load />
               <p class="secure-note">Dengan melanjutkan, kamu menyetujui bahwa top up ke ID yang salah tidak dapat di-refund.</p>
             </div></section>
-          </form>
+          </form> : <p class="card step step-body" role="status">Top up sedang tidak tersedia.</p>}
         </div>
-      </main><script define:vars={{ productName: product.name, packageData: topupPackages.map((item) => ({ id: item.id, duration: item.duration, price: item.price })) }}>document.querySelectorAll('input[name="packageId"]').forEach((input) => input.addEventListener('change', () => { const item = packageData.find((entry) => entry.id === input.value); if (!item) return; const format = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }); document.querySelector('#summary-name').textContent = `${productName} · ${item.duration}`; document.querySelector('#summary-price').textContent = format.format(item.price); document.querySelector('#summary-total').textContent = format.format(item.price); }));</script>
+      </main>
+      <script is:inline define:vars={{ productName: product.name, packageData }}>
+        const format = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 });
+        const fields = document.querySelector('#destination-fields');
+        const customerNo = document.querySelector('[name="customer_no"]');
+        const zone = document.querySelector('[name="zone_id"]');
+        const zoneField = document.querySelector('#zone-field');
+        document.querySelectorAll('input[name="packageId"]').forEach((input) => input.addEventListener('change', () => {
+          const item = packageData.find((entry) => entry.id === input.value);
+          if (!item) return;
+          const { destination } = item;
+          if (fields.dataset.format !== destination.format) {
+            customerNo.value = '';
+            zone.value = '';
+          }
+          fields.dataset.format = destination.format;
+          customerNo.inputMode = destination.pattern ? 'numeric' : 'text';
+          customerNo.maxLength = destination.maxLength;
+          customerNo.placeholder = destination.placeholder;
+          if (destination.pattern) customerNo.pattern = destination.pattern;
+          else customerNo.removeAttribute('pattern');
+          const needsZone = destination.format === 'mobile_legends';
+          zoneField.hidden = zone.disabled = !needsZone;
+          zone.required = needsZone;
+          document.querySelector('#customer-no-label').textContent = destination.label;
+          document.querySelector('#destination-help').textContent = destination.help;
+
+          const summaryName = document.querySelector('#summary-name');
+          const summaryPrice = document.querySelector('#summary-price');
+          summaryName.textContent = `${productName} · ${item.duration}`;
+          summaryName.dataset.packageName = item.duration;
+          summaryPrice.textContent = format.format(item.price);
+          summaryPrice.dataset.packagePrice = String(item.price);
+          document.querySelector('#summary-total').textContent = format.format(item.price);
+        }));
+      </script>
       <Footer />
       <RecentSalesToast />
     </div>

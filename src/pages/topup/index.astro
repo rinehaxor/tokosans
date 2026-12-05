@@ -1,0 +1,108 @@
+---
+import Header from '../../components/Header.astro';
+import Footer from '../../components/Footer.astro';
+import { formatRupiah } from '../../lib/catalog';
+import { getTopupCatalog } from '../../lib/packages';
+import { getProducts } from '../../lib/products';
+import { getSiteUrl } from '../../lib/site';
+
+const [products, prices] = await Promise.all([getProducts(), getTopupCatalog()]);
+const catalog = products.flatMap((product) => {
+  const price = prices.get(product.id)?.topupPrice;
+  if (price == null || product.active === false) return [];
+  return [{ product, price }];
+});
+const categories = [...new Set(catalog.map(({ product }) => product.category))];
+const canonical = getSiteUrl(Astro.url.origin) + '/topup';
+---
+
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#7048e8" />
+    <meta name="description" content="Isi saldo game dan produk digital di tokosans. Pilih nominal dan bayar dengan QRIS." />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+    <title>Top Up | tokosans.</title>
+  </head>
+  <body>
+    <Header activeNav="topup" />
+    <main class="shell">
+      <div class="intro">
+        <h1>Top Up</h1>
+        <p>Pilih produk dan nominal, isi ID atau nomor tujuan, lalu bayar dengan QRIS.</p>
+      </div>
+
+      {categories.length > 1 && (
+        <label class="filter">
+          Kategori
+          <select id="topup-category">
+            <option value="">Semua kategori</option>
+            {categories.map((category) => <option value={category}>{category}</option>)}
+          </select>
+        </label>
+      )}
+
+      {catalog.length ? (
+        <ul class="catalog">
+          {catalog.map(({ product, price }) => (
+            <li data-category={product.category}>
+              <a class="product" href={`/topup/${encodeURIComponent(product.id)}`}>
+                <span class="icon">
+                  {product.image_url
+                    ? <img src={product.image_url} alt="" width="56" height="56" loading="lazy" />
+                    : <span aria-hidden="true">{product.name.charAt(0).toUpperCase()}</span>}
+                </span>
+                <div>
+                  <h2>{product.name}</h2>
+                  <span class="category">{product.category}</span>
+                  <p class="price">Mulai {formatRupiah(price)}</p>
+                </div>
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p class="empty">Belum ada paket top up yang tersedia.</p>
+      )}
+    </main>
+    <Footer />
+  </body>
+</html>
+
+<script>
+  const category = document.querySelector<HTMLSelectElement>('#topup-category');
+  const products = document.querySelectorAll<HTMLLIElement>('.catalog [data-category]');
+  category?.addEventListener('change', () => {
+    products.forEach((product) => {
+      product.hidden = Boolean(category.value && product.dataset.category !== category.value);
+    });
+  });
+</script>
+
+<style>
+  :global(body) { margin: 0; background: #fbfaff; color: #211530; font: 1rem 'DM Sans', sans-serif; }
+  :global(*) { box-sizing: border-box; }
+  .shell { width: min(1120px, calc(100% - 40px)); margin: auto; padding: 48px 0 80px; min-height: 54vh; }
+  .intro { margin-bottom: 32px; padding: clamp(24px, 5vw, 52px); background: #f1ebff; border: 1px solid #e7dcfc; border-radius: 24px; }
+  h1, h2 { font-family: 'Plus Jakarta Sans', sans-serif; }
+  h1 { font-size: clamp(2rem, 6vw, 3.5rem); letter-spacing: -.055em; line-height: 1.1; margin: 0 0 12px; }
+  .intro p { color: #5f5273; margin: 0; line-height: 1.6; }
+  .filter { display: inline-flex; align-items: center; gap: 12px; margin-bottom: 20px; font-weight: 700; }
+  select { max-width: 100%; background: #fff; color: inherit; border: 1px solid #dcd2ed; border-radius: 10px; padding: 8px 12px; font: inherit; }
+  .catalog { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 16px; padding: 0; margin: 0; list-style: none; }
+  .product { display: flex; align-items: flex-start; gap: 14px; height: 100%; padding: 18px; background: #fff; border: 1px solid #e7dff2; border-radius: 16px; text-decoration: none; color: inherit; }
+  .product:hover { border-color: #a58de9; box-shadow: 0 6px 20px #3d1c7014; }
+  .product:focus-visible, select:focus-visible { outline: 2px solid #7048e8; outline-offset: 3px; }
+  .icon { display: grid; place-items: center; flex: 0 0 56px; height: 56px; border-radius: 12px; background: #eee7fd; color: #5c37c5; font-size: 1.3rem; font-weight: 800; overflow: hidden; }
+  .icon img { object-fit: cover; }
+  h2 { margin: 0 0 4px; font-size: 1rem; }
+  .category { color: #675b77; font-size: .84rem; }
+  .price { color: #613dc9; font-weight: 800; margin: 8px 0 0; font-size: .9rem; }
+  .empty { padding: 24px; margin: 0; border: 1px dashed #dcd2ed; border-radius: 16px; color: #5f5273; }
+</style>

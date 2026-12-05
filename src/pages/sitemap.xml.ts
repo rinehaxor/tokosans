@@ -2,7 +2,7 @@ import type { APIRoute } from 'astro';
 import { getSiteUrl } from '../lib/site';
 import { getPublishedPosts } from '../lib/blog';
 import { getProducts } from '../lib/products';
-import { getProductPackages } from '../lib/packages';
+import { getTopupCatalog } from '../lib/packages';
 
 function escapeXml(value: string): string {
   return value
@@ -23,6 +23,7 @@ export const GET: APIRoute = async ({ request }) => {
 
   const staticPages: { path: string; changefreq?: string; priority?: string; lastmod?: string }[] = [
     { path: '/', changefreq: 'daily', priority: '1.0' },
+    { path: '/topup', changefreq: 'daily', priority: '0.9' },
     { path: '/blog', changefreq: 'daily', priority: '0.8' },
     { path: '/snk', changefreq: 'weekly', priority: '0.6' },
     { path: '/syarat-ketentuan', changefreq: 'yearly', priority: '0.3' },
@@ -45,6 +46,7 @@ export const GET: APIRoute = async ({ request }) => {
   }
 
   const products = [...new Map(rawProducts.map(p => [p.id, p])).values()];
+  const topupCatalog = await getTopupCatalog();
 
   const urls: { loc: string; lastmod?: string; changefreq?: string; priority?: string }[] = [
     ...staticPages.map((page) => ({
@@ -53,22 +55,20 @@ export const GET: APIRoute = async ({ request }) => {
       changefreq: page.changefreq,
       priority: page.priority,
     })),
-    ...await Promise.all(products
+    ...products
       .filter((p) => p.active !== false)
-      .map(async (p) => {
-        let isTopup = false;
-        try {
-          const pkgs = await getProductPackages(p);
-          isTopup = pkgs.some((pkg) => pkg.requires_customer_no === true);
-        } catch { /* default ke checkout */ }
-        const prefix = isTopup ? '/topup' : '/checkout';
-        return {
-          loc: `${site}${prefix}/${encodeURIComponent(p.id)}`,
+      .flatMap((p) => {
+        const packages = topupCatalog.get(p.id);
+        const paths = [];
+        if (!packages?.hasTopup || packages.hasPremium) paths.push('/checkout');
+        if (packages?.topupPrice != null) paths.push('/topup');
+        return paths.map((path) => ({
+          loc: `${site}${path}/${encodeURIComponent(p.id)}`,
           lastmod: '',
           changefreq: 'weekly',
-          priority: isTopup ? '0.8' : '0.9',
-        };
-      })),
+          priority: path === '/topup' ? '0.8' : '0.9',
+        }));
+      }),
     ...posts.map((post) => ({
       loc: `${site}/blog/${post.slug}`,
       lastmod: toLastmod(post.updated_at || post.published_at || ''),

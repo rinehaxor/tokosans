@@ -1,5 +1,5 @@
 import { getSupabaseAdmin } from './supabase';
-import { getDefaultProductPackage, getProductPackages } from './packages';
+import { getDefaultProductPackage, getProductPackages, isTopupPackage } from './packages';
 import { getProduct } from './products';
 import { sendAccountDeliveryEmail } from './email';
 import { notifyAdminOrderPaid, notifyAdminLowStock } from './wa-client';
@@ -19,12 +19,12 @@ export async function assignAccount(
 ): Promise<AssignedAccountResult | null> {
   const { data: item, error: itemError } = await db
     .from('order_items')
-    .select('product_id,product_name')
+    .select('*')
     .eq('order_id', orderId)
     .limit(1)
     .maybeSingle();
   if (itemError) throw itemError;
-  if (!item) return null;
+  if (!item || item.digiflazz_sku?.trim()) return null;
 
   const { data: productRecord } = await db
     .from('products')
@@ -52,12 +52,8 @@ export async function assignAccount(
 
   const duration = item.product_name.split(' · ').pop();
   const product = await getProduct(item.product_id);
-  const { data: packageRow } = await db
-    .from('product_packages')
-    .select('id')
-    .eq('product_id', item.product_id)
-    .eq('duration', duration)
-    .maybeSingle();
+  const packages = product ? (await getProductPackages(product)).filter((pkg) => !isTopupPackage(pkg)) : [];
+  const packageRow = packages.find((pkg) => pkg.id !== item.product_id && pkg.duration === duration);
 
   let availableQuery = db
     .from('account_inventory')
@@ -67,7 +63,6 @@ export async function assignAccount(
     .is('assigned_order_id', null);
 
   if (packageRow) {
-    const packages = product ? await getProductPackages(product) : [];
     const isDefaultPackage =
       product && getDefaultProductPackage(product, packages)?.id === packageRow.id;
     availableQuery = (
@@ -150,6 +145,15 @@ export async function triggerEmailDelivery(
   }
 }
 
+export async function markOrderPaid(db: ReturnType<typeof getSupabaseAdmin>, orderId: string, reference: string) {
+  const { data, error } = await db.from('orders').update({ status: 'paid' })
+    .eq('id', orderId).in('status', ['pending', 'cancelled', 'expired']).select('id').maybeSingle();
+  if (error) throw error;
+  if (data) {
+    triggerOrderNotifications(db, orderId, reference).catch((error) => console.error('[WA] Notifikasi pesanan gagal:', error));
+  }
+}
+
 export async function triggerOrderNotifications(
   db: ReturnType<typeof getSupabaseAdmin>,
   orderId: string,
@@ -165,7 +169,7 @@ export async function triggerOrderNotifications(
         .maybeSingle(),
       db
         .from('order_items')
-        .select('product_id,product_name')
+        .select('*')
         .eq('order_id', orderId)
         .limit(1)
         .maybeSingle(),
@@ -184,7 +188,7 @@ export async function triggerOrderNotifications(
       amount,
     });
 
-    if (waItem?.product_id) {
+    if (waItem?.product_id && !waItem.digiflazz_sku?.trim()) {
       const { count } = await db
         .from('account_inventory')
         .select('id', { count: 'exact', head: true })

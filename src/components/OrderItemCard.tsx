@@ -10,7 +10,7 @@ export function OrderItemCard({ item }: { item: SavedOrder }) {
 
   const renderBadge = (st?: string) => {
     if (st === 'paid' || st === 'completed')
-      return <span style={{ background: '#e7f8ee', color: '#17834e', padding: '2px 8px', borderRadius: '100px', fontSize: '.7rem', fontWeight: 700 }}>✓ Berhasil</span>;
+      return <span style={{ background: '#e7f8ee', color: '#17834e', padding: '2px 8px', borderRadius: '100px', fontSize: '.7rem', fontWeight: 700 }}>✓ Lunas</span>;
     if (st === 'expired' || st === 'cancelled' || st === 'failed')
       return <span style={{ background: '#fff0ef', color: '#c23f38', padding: '2px 8px', borderRadius: '100px', fontSize: '.7rem', fontWeight: 700 }}>Expired</span>;
     return <span style={{ background: '#f0edff', color: '#603bc7', padding: '2px 8px', borderRadius: '100px', fontSize: '.7rem', fontWeight: 700 }}>◷ Pending</span>;

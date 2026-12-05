@@ -1,9 +1,8 @@
 import type { APIRoute } from 'astro';
-import { getPriceListCached } from '../../../../lib/digiflazz';
+import { getDigiflazzCredentials, getPriceListCached } from '../../../../lib/digiflazz';
 
 export const GET: APIRoute = async ({ url }) => {
-  const username = import.meta.env.DIGIFLAZZ_USERNAME;
-  const apiKey   = import.meta.env.DIGIFLAZZ_API_KEY;
+  const { username, key: apiKey } = getDigiflazzCredentials();
 
   if (!username || !apiKey) {
     return new Response(JSON.stringify({ error: 'DIGIFLAZZ_USERNAME atau DIGIFLAZZ_API_KEY belum dikonfigurasi.' }), {

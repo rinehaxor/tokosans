@@ -2,6 +2,7 @@
 import { getProduct } from '../../../lib/products';
 import { getProductPackages, type ProductPackage } from '../../../lib/packages';
 import { getCategories } from '../../../lib/categories';
+import { topupDestinationFormats } from '../../../lib/topup-destination';
 import ToastProvider from '../../../components/ToastProvider';
 import AdminSidebar from '../../../components/AdminSidebar.astro';
 
@@ -11,7 +12,7 @@ const categories = await getCategories();
 
 if (id !== 'new' && !product) return Astro.redirect('/dashboard/products');
 
-const value = (key: keyof NonNullable<typeof product>, fallback = '') => product?.[key] ?? fallback;
+const value = (key: 'name' | 'duration' | 'icon' | 'badge' | 'description' | 'terms', fallback = '') => product?.[key] ?? fallback;
 const existingPackages: ProductPackage[] = product ? await getProductPackages(product) : [];
 
 // Prefill dari halaman pricelist Digiflazz: /dashboard/products/new?sku=..&name=..&price=..&brand=..&cmd=prepaid
@@ -29,10 +30,13 @@ const prefillPackage: ProductPackage | null = prefillSku ? {
   price: prefillPrice ?? 0,
   active: true,
   digiflazz_sku: prefillSku,
-  requires_customer_no: q.get('cmd') !== 'pasca',
-  customer_no_label: 'User ID game',
+  requires_customer_no: true,
+  customer_no_label: 'ID atau nomor tujuan',
 } : null;
 const displayPackages: ProductPackage[] = existingPackages.length ? existingPackages : prefillPackage ? [prefillPackage] : [];
+const initialPackages = displayPackages.length
+  ? displayPackages.map((item) => ({ ...item, id: product && item.id !== product.id ? item.id : '' }))
+  : [{ active: true }];
 ---
 
 <!DOCTYPE html>
@@ -82,14 +86,13 @@ const displayPackages: ProductPackage[] = existingPackages.length ? existingPack
     .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--v); background: #fff; box-shadow: 0 0 0 4px rgba(112, 72, 232, 0.1); }
     .field textarea { min-height: 110px; resize: vertical; line-height: 1.5; }
     .pkg-digiflazz { display: flex; flex-direction: column; gap: 12px; margin: 14px 0 4px; padding: 14px 16px; border: 1.5px dashed var(--line); border-radius: 12px; background: #fbf9fe; }
+    .pkg-digi-details:not([hidden]) { display: grid; gap: 12px; }
     .pkg-digi-title { font-size: .74rem; font-weight: 800; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
     .pkg-field { display: flex; flex-direction: column; gap: 6px; }
     .pkg-field span { font-weight: 700; font-size: .8rem; }
     .pkg-field small { color: var(--muted); font-weight: 500; }
-    .pkg-field input[type="text"] { border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 14px; font: 500 .88rem 'DM Sans', sans-serif; color: var(--ink); background: #fff; outline: none; }
-    .pkg-field input[type="text"]:focus { border-color: var(--v); box-shadow: 0 0 0 4px rgba(112, 72, 232, 0.1); }
-    .pkg-check { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: .82rem; }
-    .pkg-check input { width: 16px; height: 16px; accent-color: var(--v); }
+    .pkg-field input[type="text"], .pkg-field select { border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 14px; font: 500 .88rem 'DM Sans', sans-serif; color: var(--ink); background: #fff; outline: none; }
+    .pkg-field input[type="text"]:focus, .pkg-field select:focus { border-color: var(--v); box-shadow: 0 0 0 4px rgba(112, 72, 232, 0.1); }
     .packages-section { grid-column: 1 / -1; border: 1.5px solid var(--line); border-radius: 14px; padding: 20px; background: #fdfcff; margin-top: 8px; }
     .packages-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
     .packages-head h3 { margin: 0; font-size: .95rem; font-weight: 800; color: var(--ink); }
@@ -270,14 +273,14 @@ const displayPackages: ProductPackage[] = existingPackages.length ? existingPack
   </main>
 </div>
 
-<script define:vars={{ initialPackages: (displayPackages.length ? displayPackages : [{ name: '', duration: '', price: '', active: true }]).map((p) => ({ name: p.name, duration: p.duration, price: p.price, active: p.active })) }}>
+<script is:inline define:vars={{ initialPackages, topupDestinationFormats }}>
   const packageRows = document.querySelector('#package-rows');
-  const packageInput = document.querySelector('#packages-input');
   const addBtn = document.querySelector('#add-package');
 
   function renderRow(data) {
     const card = document.createElement('div');
     card.className = 'package-card' + (data.active === false ? ' inactive' : '');
+    card.dataset.packageId = data.id || '';
     card.innerHTML = `
       <div class="pkg-card-head">
         <span class="pkg-card-title">Opsi Paket</span>
@@ -289,21 +292,54 @@ const displayPackages: ProductPackage[] = existingPackages.length ? existingPack
       <div class="pkg-card-body">
         <div class="pkg-card-field">
           <label>Nama Paket</label>
-          <input type="text" placeholder="e.g. 1 Bulan Sharing" class="pkg-name" value="${data.name || ''}" />
+          <input type="text" placeholder="e.g. 1 Bulan Sharing" class="pkg-name" />
         </div>
         <div class="pkg-card-field">
           <label>Durasi</label>
-          <input type="text" placeholder="e.g. 30 Hari" class="pkg-duration" value="${data.duration || ''}" />
+          <input type="text" placeholder="e.g. 30 Hari" class="pkg-duration" />
         </div>
         <div class="pkg-card-field">
           <label>Harga (Rp)</label>
-          <input type="number" placeholder="e.g. 75000" class="pkg-price" min="1" value="${data.price || ''}" />
+          <input type="number" placeholder="e.g. 75000" class="pkg-price" min="1" />
+        </div>
+      </div>
+      <div class="pkg-digiflazz">
+        <div class="pkg-digi-title">Top Up prabayar via Digiflazz</div>
+        <label class="pkg-field">
+          <span>SKU Digiflazz <small>(kosongkan untuk paket akun premium)</small></span>
+          <input type="text" class="pkg-sku" placeholder="MLBB100" />
+        </label>
+        <div class="pkg-digi-details" hidden>
+          <label class="pkg-field">
+            <span>Format tujuan</span>
+            <select class="pkg-no-format"><option value="">Deteksi otomatis</option></select>
+          </label>
+          <label class="pkg-field">
+            <span>Label tujuan <small>(untuk format umum)</small></span>
+            <input type="text" class="pkg-no-label" placeholder="ID atau nomor tujuan" />
+          </label>
         </div>
       </div>
       <div class="pkg-card-foot">
         <button type="button" class="btn-remove-pkg">Hapus Paket</button>
       </div>
     `;
+
+    card.querySelector('.pkg-name').value = data.name || '';
+    card.querySelector('.pkg-duration').value = data.duration || '';
+    card.querySelector('.pkg-price').value = data.price || '';
+    const skuInput = card.querySelector('.pkg-sku');
+    const details = card.querySelector('.pkg-digi-details');
+    const formatSelect = card.querySelector('.pkg-no-format');
+    skuInput.value = data.digiflazz_sku || '';
+    card.querySelector('.pkg-no-label').value = data.customer_no_label || '';
+    for (const [value, label] of Object.entries(topupDestinationFormats)) {
+      formatSelect.add(new Option(label, value));
+    }
+    formatSelect.value = data.customer_no_format || '';
+    const syncDigiflazz = () => { details.hidden = !skuInput.value.trim(); };
+    skuInput.addEventListener('input', syncDigiflazz);
+    syncDigiflazz();
 
     const checkbox = card.querySelector('.pkg-active');
     const statusText = card.querySelector('.pkg-status-text');
@@ -364,12 +400,13 @@ const displayPackages: ProductPackage[] = existingPackages.length ? existingPack
     event.preventDefault();
     const packageInput = form.querySelector('#packages-input') as HTMLInputElement;
     const packages = [...form.querySelectorAll('.package-card')].map((row) => ({
+      id: (row as HTMLElement).dataset.packageId || null,
       name: (row.querySelector('.pkg-name') as HTMLInputElement).value.trim(),
       duration: (row.querySelector('.pkg-duration') as HTMLInputElement).value.trim(),
       price: Number((row.querySelector('.pkg-price') as HTMLInputElement).value),
       active: (row.querySelector('.pkg-active') as HTMLInputElement).checked,
       digiflazz_sku: ((row.querySelector('.pkg-sku') as HTMLInputElement | null)?.value ?? '').trim() || null,
-      requires_customer_no: (row.querySelector('.pkg-requires-no') as HTMLInputElement | null)?.checked ?? false,
+      customer_no_format: (row.querySelector('.pkg-no-format') as HTMLSelectElement).value || null,
       customer_no_label: ((row.querySelector('.pkg-no-label') as HTMLInputElement | null)?.value ?? '').trim() || null,
     })).filter((item) => item.name && item.duration && item.price > 0);
 
@@ -422,51 +459,6 @@ const displayPackages: ProductPackage[] = existingPackages.length ? existingPack
       (deleteBtn as HTMLButtonElement).disabled = false;
     }
   });
-</script>
-
-<script define:vars={{ existingPackagesJson: JSON.stringify(displayPackages) }}>
-  // === Top Up Game (Digiflazz): suntikkan input SKU & opsi nomor tujuan ke tiap kartu paket ===
-  // Data tersimpan diteruskan dari server agar mode edit menampilkan SKU yang sudah ada.
-  let existingPkgs = [];
-  try { existingPkgs = JSON.parse(existingPackagesJson) || []; } catch (e) { existingPkgs = []; }
-
-  function ensureDigiflazzFields(row, saved) {
-    if (!row || row.dataset.digiAugmented === '1') return;
-    row.dataset.digiAugmented = '1';
-    if (row.querySelector('.pkg-sku')) return;
-    const activeEl = row.querySelector('.pkg-active');
-    const wrap = document.createElement('div');
-    wrap.className = 'pkg-digiflazz';
-    const esc = (s) => String(s ?? '').replace(/"/g, '&quot;');
-    wrap.innerHTML =
-      '<div class="pkg-digi-title">Top Up Game via Digiflazz (opsional)</div>' +
-      '<label class="pkg-field"><span>SKU Digiflazz <small>(kosongkan untuk produk akun premium)</small></span>' +
-      '<input type="text" class="pkg-sku" placeholder="cth: MLBB100" value="' + esc(saved.digiflazz_sku) + '" /></label>' +
-      '<label class="pkg-check"><input type="checkbox" class="pkg-requires-no"' + (saved.requires_customer_no ? ' checked' : '') + ' /> Pembeli harus mengisi nomor tujuan (User ID game)</label>' +
-      '<label class="pkg-field pkg-no-label-wrap"><span>Label nomor tujuan <small>(cth: User ID (Server))</small></span>' +
-      '<input type="text" class="pkg-no-label" placeholder="User ID" value="' + esc(saved.customer_no_label || 'User ID') + '" /></label>';
-    const cb = wrap.querySelector('.pkg-requires-no');
-    const labelWrap = wrap.querySelector('.pkg-no-label-wrap');
-    const sync = () => { labelWrap.style.display = cb.checked ? '' : 'none'; };
-    cb.addEventListener('change', sync);
-    sync();
-    if (activeEl && activeEl.parentNode) activeEl.parentNode.insertBefore(wrap, activeEl);
-    else row.appendChild(wrap);
-  }
-
-  // Baris awal (server-rendered) dihidrasi sesuai urutan existingPackages;
-  // baris baru (tombol tambah paket) otomatis mendapat input kosong via observer.
-  document.querySelectorAll('.package-card').forEach((row, index) => {
-    row.dataset.digiIndex = String(index);
-    ensureDigiflazzFields(row, existingPkgs[index] || {});
-  });
-  new MutationObserver(() => {
-    document.querySelectorAll('.package-card').forEach((row) => {
-      if (row.dataset.digiAugmented === '1') return;
-      const idx = Number(row.dataset.digiIndex ?? '-1');
-      ensureDigiflazzFields(row, idx >= 0 ? (existingPkgs[idx] || {}) : {});
-    });
-  }).observe(document.body, { childList: true, subtree: true });
 </script>
 
 </body>

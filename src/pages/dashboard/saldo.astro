@@ -1,9 +1,8 @@
 ---
-import { cekSaldoDigiflazz } from '../../lib/digiflazz';
+import { cekSaldoDigiflazz, getDigiflazzCredentials } from '../../lib/digiflazz';
 import AdminSidebar from '../../components/AdminSidebar.astro';
 
-const username = import.meta.env.DIGIFLAZZ_USERNAME;
-const apiKey = import.meta.env.DIGIFLAZZ_API_KEY;
+const { username, key: apiKey } = getDigiflazzCredentials();
 const hasConfig = !!(username && apiKey);
 
 let saldo: number | null = null;

@@ -1,80 +1,100 @@
+import { createDigiflazzOrder, getDigiflazzStatus } from './digiflazz';
 import { getSupabaseAdmin } from './supabase';
-import { createDigiflazzOrder, isDigiflazzSuccessful } from './digiflazz';
 
-export type TopupResult = {
-  attempted: boolean;
-  success: boolean;
-  status?: string;
-  message?: string;
-  sn?: string;
+type Database = ReturnType<typeof getSupabaseAdmin>;
+type TopupStatus = ReturnType<typeof getDigiflazzStatus>;
+type TopupUpdate = { ref_id: string; buyer_sku_code: string; customer_no: string; status: string; sn?: string };
+type TopupItem = {
+  id: string;
+  price: number;
+  product_name: string;
+  digiflazz_sku?: string | null;
+  customer_no?: string | null;
+  digiflazz_ref_id?: string | null;
+  digiflazz_status?: string | null;
+  digiflazz_last_attempt_at?: string | null;
 };
 
-/**
- * Forward order top up game yang sudah LUNAS ke Digiflazz.
- * - Hanya berlaku untuk order_items yang punya digiflazz_sku + customer_no.
- * - Idempoten: transaksi hanya dikirim sekali per order (dicek lewat digiflazz_ref_id).
- * - ref_id = order_number (unik), sehingga retry Digiflazz dengan ref sama tidak
- *   akan diproses ganda oleh Digiflazz.
- */
-export async function processTopupFulfillment(
-  db: ReturnType<typeof getSupabaseAdmin>,
-  orderId: string
-): Promise<TopupResult | null> {
-  // Hanya proses order yang sudah LUNAS (atau sedang diproses) — jangan pernah
-  // kirim ke Digiflazz untuk order pending/cancelled/expired.
-  const { data: orderRow, error: orderError } = await db
-    .from('orders')
-    .select('status,order_number')
-    .eq('id', orderId)
+const RETRY_INTERVAL = 60_000;
+const REFERENCE_LIFETIME = 90 * 24 * 60 * 60 * 1000;
+
+async function getOrderItem(db: Database, orderId: string): Promise<TopupItem | null> {
+  const { data, error } = await db.from('order_items').select('*').eq('order_id', orderId).limit(1).maybeSingle();
+  if (error) throw error;
+  return data as TopupItem | null;
+}
+
+function topupDetails(item: TopupItem, status = getDigiflazzStatus(item.digiflazz_status)) {
+  return { productName: item.product_name, status };
+}
+
+export async function applyDigiflazzUpdate(db: Database, update: TopupUpdate) {
+  const status = getDigiflazzStatus(update.status);
+  const { data: item, error } = await db.from('order_items').select('id,digiflazz_status')
+    .eq('digiflazz_ref_id', update.ref_id)
+    .eq('digiflazz_sku', update.buyer_sku_code)
+    .eq('customer_no', update.customer_no)
     .maybeSingle();
-  if (orderError) throw orderError;
-  if (!orderRow) return null;
-  if (!['paid', 'processing', 'completed'].includes(String(orderRow.status))) return null;
-  const reference = orderRow.order_number;
-  if (!reference) return null;
+  if (error) throw error;
+  if (!item || status === 'pending' || getDigiflazzStatus(item.digiflazz_status) !== 'pending') return;
 
-  const { data: item, error: itemError } = await db
-    .from('order_items')
-    .select('id,digiflazz_sku,customer_no,digiflazz_ref_id,digiflazz_status,digiflazz_sn')
-    .eq('order_id', orderId)
-    .limit(1)
-    .maybeSingle();
-  if (itemError) {
-    // Kolom top up belum ada (migrasi SQL belum dijalankan) — lewati tanpa merusak alur pembayaran
-    console.warn('[Topup] Kolom top up belum tersedia, lewati fulfillment (jalankan supabase/migrations/digiflazz-topup.sql):', itemError.message ?? itemError);
-    return null;
-  }
-  if (!item?.digiflazz_sku || !item.customer_no) return null; // bukan produk top up / data kurang
-
-  // Sudah pernah diproses -> jangan kirim ulang
-  if (item.digiflazz_ref_id) {
-    return { attempted: true, success: isDigiflazzSuccessful(item.digiflazz_status), status: item.digiflazz_status ?? undefined, sn: item.digiflazz_sn ?? undefined };
-  }
-
-  // Klaim atomik: tandai ref_id hanya jika masih kosong, mencegah double-send dari webhook + polling
-  const { data: claimed, error: claimError } = await db
-    .from('order_items')
-    .update({ digiflazz_ref_id: reference, digiflazz_status: 'pending' })
+  const updateQuery = db.from('order_items')
+    .update({ digiflazz_status: status, digiflazz_sn: status === 'success' ? update.sn ?? null : null })
     .eq('id', item.id)
-    .is('digiflazz_ref_id', null)
-    .select('id');
-  if (claimError) throw claimError;
-  if (!claimed || claimed.length === 0) return null; // sudah diklaim proses lain
+    .eq('digiflazz_ref_id', update.ref_id);
+  const result = await (item.digiflazz_status == null
+    ? updateQuery.is('digiflazz_status', null)
+    : updateQuery.eq('digiflazz_status', item.digiflazz_status));
+  if (result.error) throw result.error;
+}
 
-  try {
-    const result = await createDigiflazzOrder(reference, item.digiflazz_sku, item.customer_no);
-    const status = String(result.status ?? '');
-    const success = isDigiflazzSuccessful(status) || status === 'pending' || ['03', '39', '58'].includes(String(result.rc ?? ''));
-    await db
-      .from('order_items')
-      .update({ digiflazz_status: status || 'pending', digiflazz_sn: result.sn ?? null })
-      .eq('id', item.id);
-    return { attempted: true, success, status: status || 'pending', message: result.message, sn: result.sn };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error('[Topup] Gagal forward ke Digiflazz:', message);
-    // Kosongkan ref_id agar bisa dicoba ulang (webhook/polling berikutnya)
-    await db.from('order_items').update({ digiflazz_ref_id: null, digiflazz_status: `error: ${message}`.slice(0, 250) }).eq('id', item.id);
-    return { attempted: true, success: false, message };
+/** Dipanggil setelah pembayaran Tokopay terkonfirmasi lunas. */
+export async function processTopupFulfillment(
+  db: Database,
+  orderId: string,
+  reference: string,
+  createdAt: string
+) {
+  const item = await getOrderItem(db, orderId);
+  const sku = item?.digiflazz_sku?.trim();
+  if (!item || !sku) return null;
+  if (!item.customer_no) return topupDetails(item, 'failed');
+
+  const status: TopupStatus = getDigiflazzStatus(item.digiflazz_status);
+  if (status !== 'pending') return topupDetails(item, status);
+
+  const age = Date.now() - Date.parse(createdAt);
+  // Digiflazz memperlakukan ref yang dipakai kembali setelah 90 hari sebagai transaksi baru.
+  if (!Number.isFinite(age) || age >= REFERENCE_LIFETIME - RETRY_INTERVAL) return topupDetails(item, 'failed');
+
+  const previousAttempt = item.digiflazz_last_attempt_at ?? (item.digiflazz_ref_id ? createdAt : null);
+  if (previousAttempt && Date.now() - Date.parse(previousAttempt) < RETRY_INTERVAL) return topupDetails(item);
+
+  const ref = item.digiflazz_ref_id ?? reference;
+  let claim = db.from('order_items')
+    .update({ digiflazz_ref_id: ref, digiflazz_status: 'pending', digiflazz_last_attempt_at: new Date().toISOString() })
+    .eq('id', item.id);
+  claim = item.digiflazz_ref_id ? claim.eq('digiflazz_ref_id', ref) : claim.is('digiflazz_ref_id', null);
+  claim = item.digiflazz_status == null ? claim.is('digiflazz_status', null) : claim.eq('digiflazz_status', item.digiflazz_status);
+  claim = item.digiflazz_last_attempt_at
+    ? claim.eq('digiflazz_last_attempt_at', item.digiflazz_last_attempt_at)
+    : claim.is('digiflazz_last_attempt_at', null);
+
+  const { data: claimed, error } = await claim.select('id').maybeSingle();
+  if (error) throw error;
+  if (claimed) {
+    try {
+      const result = await createDigiflazzOrder(ref, sku, item.customer_no, item.price);
+      if (result.status) {
+        await applyDigiflazzUpdate(db, {
+          ref_id: ref, buyer_sku_code: sku, customer_no: item.customer_no, status: result.status, sn: result.sn,
+        });
+      }
+    } catch (error) {
+      // Respons yang tidak pasti akan dicek lagi dengan ref yang sama.
+      console.error('[Top Up] Gagal memproses transaksi Digiflazz:', ref, error);
+    }
   }
+
+  return topupDetails(await getOrderItem(db, orderId) ?? item);
 }

@@ -23,18 +23,6 @@ export type DigiflazzDeposit = {
   deposit: number;
 };
 
-export type DigiflazzCheckOrder = {
-  status?: number;
-  code?: number;
-  message?: string;
-  data?: {
-    ref_id?: string;
-    status?: string;
-    rc?: string;
-    sn?: string;
-  };
-};
-
 export type DigiflazzProduct = {
   product_name: string;
   category: string;
@@ -95,9 +83,20 @@ export async function cekSaldoDigiflazz(username: string, apiKey: string) {
   throw new Error(String(errMsg));
 }
 
-export async function createDigiflazzOrder(referenceId: string, buyerSkuCode: string, customerNo: string, opts: { testing?: boolean } = {}) {
-  const username = import.meta.env.DIGIFLAZZ_USERNAME;
-  const key = import.meta.env.DIGIFLAZZ_API_KEY;
+export function getDigiflazzCredentials() {
+  return {
+    username: (process.env.DIGIFLAZZ_USERNAME ?? import.meta.env.DIGIFLAZZ_USERNAME)?.trim(),
+    key: (process.env.DIGIFLAZZ_API_KEY ?? import.meta.env.DIGIFLAZZ_API_KEY)?.trim(),
+  };
+}
+
+export function isDigiflazzConfigured() {
+  const { username, key } = getDigiflazzCredentials();
+  return Boolean(username && key);
+}
+
+export async function createDigiflazzOrder(referenceId: string, buyerSkuCode: string, customerNo: string, maxPrice: number) {
+  const { username, key } = getDigiflazzCredentials();
 
   if (!username || !key) throw new Error('Konfigurasi Digiflazz belum lengkap (DIGIFLAZZ_USERNAME / DIGIFLAZZ_API_KEY).');
 
@@ -106,8 +105,8 @@ export async function createDigiflazzOrder(referenceId: string, buyerSkuCode: st
 
   // Mode testing: default true saat dev (kecuali DIGIFLAZZ_TESTING=false),
   // atau dipaksa lewat DIGIFLAZZ_TESTING=true di produksi untuk uji coba.
-  const testingRaw = String(import.meta.env.DIGIFLAZZ_TESTING ?? '').trim().toLowerCase();
-  const testing = opts.testing ?? (testingRaw ? testingRaw === 'true' : Boolean(import.meta.env.DEV));
+  const testingRaw = String(process.env.DIGIFLAZZ_TESTING ?? import.meta.env.DIGIFLAZZ_TESTING ?? '').trim().toLowerCase();
+  const testing = testingRaw ? testingRaw === 'true' : import.meta.env.DEV;
 
   const body: Record<string, unknown> = {
     username,
@@ -115,20 +114,21 @@ export async function createDigiflazzOrder(referenceId: string, buyerSkuCode: st
     customer_no: customerNo,
     ref_id: referenceId,
     sign,
+    max_price: maxPrice,
   };
   if (testing) body.testing = true;
+  if (customerNo.includes('.')) body.allow_dot = true;
 
   const response = await fetch(`${BASE_URL}/v1/transaction`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(12_000),
   });
 
   const result = (await response.json()) as DigiflazzOrder;
 
-  console.log('[Digiflazz transaction] status:', response.status, '| body:', JSON.stringify(result));
-
-  if (!response.ok || !result.data) {
+  if (!response.ok || result.data?.ref_id !== referenceId || result.data.buyer_sku_code !== buyerSkuCode || result.data.customer_no !== customerNo) {
     const errMsg =
       result.data?.message ??
       result.data?.rc ??
@@ -141,42 +141,11 @@ export async function createDigiflazzOrder(referenceId: string, buyerSkuCode: st
   return result.data;
 }
 
-export async function checkDigiflazzOrder(referenceId: string) {
-  const username = import.meta.env.DIGIFLAZZ_USERNAME;
-  const key = import.meta.env.DIGIFLAZZ_API_KEY;
-
-  if (!username || !key) throw new Error('Konfigurasi Digiflazz belum lengkap (DIGIFLAZZ_USERNAME / DIGIFLAZZ_API_KEY).');
-
-  // Signature resmi Digiflazz: md5(username + apiKey + ref_id)
-  const sign = createHash('md5').update(`${username}${key}${referenceId}`).digest('hex');
-
-  // Cek status transaksi prepaid memakai endpoint transaction yang sama dengan commands: "status"
-  const body = {
-    commands: 'status',
-    username,
-    ref_id: referenceId,
-    sign,
-  };
-
-  const response = await fetch(`${BASE_URL}/v1/transaction`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-
-  const result = (await response.json()) as DigiflazzCheckOrder;
-
-  if (!response.ok || result.code !== 0 || !result.data) return null;
-
-  return result.data;
-}
-
-export function isDigiflazzSuccessful(status: unknown) {
-  return ['success', 'paid', 'completed', 'finished'].includes(String(status ?? '').toLowerCase());
-}
-
-export function isDigiflazzCancelled(status: unknown) {
-  return ['cancelled', 'expired', 'failed', '0', 'timeout'].includes(String(status ?? '').toLowerCase());
+export function getDigiflazzStatus(status: unknown): 'success' | 'failed' | 'pending' {
+  const normalized = String(status ?? '').trim().toLowerCase();
+  if (['sukses', 'success', 'paid', 'completed', 'finished'].includes(normalized)) return 'success';
+  if (['gagal', 'cancelled', 'expired', 'failed', '0', 'timeout'].includes(normalized)) return 'failed';
+  return 'pending';
 }
 
 /**

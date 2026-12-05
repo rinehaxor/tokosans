@@ -2,7 +2,7 @@
 import { formatRupiah } from '../../lib/catalog';
 import { getProduct } from '../../lib/products';
 import { getSupabaseAdmin } from '../../lib/supabase';
-import { getDefaultProductPackage, getProductPackages } from '../../lib/packages';
+import { getDefaultProductPackage, getProductPackages, isTopupPackage } from '../../lib/packages';
 import { getSiteUrl } from '../../lib/site';
 import CheckoutButton from '../../components/CheckoutButton';
 import Header from '../../components/Header.astro';
@@ -14,10 +14,11 @@ const id = Astro.params.product;
 const product = id ? await getProduct(id) : undefined;
 
 if (!product) return Astro.redirect('/');
-const packages = (await getProductPackages(product)).filter((item) => item.active);
+const allPackages = await getProductPackages(product);
+const packages = allPackages.filter((item) => item.active && !isTopupPackage(item));
 const defaultPackage = getDefaultProductPackage(product, packages);
 // Produk top up game (Digiflazz): alur terpisah di halaman /topup/[product]
-const isTopupProduct = packages.some((item) => item.requires_customer_no === true);
+const isTopupProduct = !packages.length && allPackages.some(isTopupPackage);
 if (isTopupProduct) return Astro.redirect(`/topup/${encodeURIComponent(product.id)}`, 301);
 let packageAvailability: Record<string, boolean> = Object.fromEntries(packages.map((item) => [item.id, false]));
 

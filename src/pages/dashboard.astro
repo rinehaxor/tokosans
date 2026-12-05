@@ -718,6 +718,12 @@ dialog#order-modal::backdrop{background:rgba(25,16,38,.5);backdrop-filter:blur(6
     return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(amount);
   }
 
+  function escapeHtml(value: unknown) {
+    const element = document.createElement('span');
+    element.textContent = String(value ?? '');
+    return element.innerHTML;
+  }
+
   document.querySelectorAll('.view-order-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const orderId = (btn as HTMLElement).dataset.id;
@@ -750,18 +756,31 @@ dialog#order-modal::backdrop{background:rgba(25,16,38,.5);backdrop-filter:blur(6
         let itemsHtml = items.map((it: any) => `
           <div class="item-row">
             <div class="item-info">
-              <b>${it.product_name}</b>
-              <span>Kuantitas: ${it.quantity} unit</span>
+              <b>${escapeHtml(it.product_name)}</b>
+              <span>Kuantitas: ${escapeHtml(it.quantity)} unit</span>
             </div>
             <div class="item-price">${formatRupiahJs(it.price * it.quantity)}</div>
           </div>
         `).join('');
 
-        let accountSection = '';
-        if (order.status === 'paid') {
+        const topup = items.find((item: { digiflazz_sku?: string }) => item.digiflazz_sku?.trim());
+        let deliverySection = '';
+        if (topup) {
+          const label = topup.topupStatus === 'success' ? 'Berhasil'
+            : topup.topupStatus === 'failed' ? 'Gagal'
+            : order.status === 'paid' ? 'Sedang diproses' : 'Belum dikirim';
+          deliverySection = `
+            <div class="section-title">Detail Top Up Digiflazz</div>
+            <div class="detail-grid">
+              <div class="detail-item"><label>Status top up</label><span>${label}</span></div>
+              <div class="detail-item"><label>SKU</label><span>${escapeHtml(topup.digiflazz_sku)}</span></div>
+              <div class="detail-item"><label>Tujuan</label><span>${escapeHtml(topup.customer_no || '—')}</span></div>
+              <div class="detail-item"><label>Nomor serial</label><span>${escapeHtml(topup.digiflazz_sn || '—')}</span></div>
+            </div>`;
+        } else if (order.status === 'paid') {
           if (assignedAccount) {
             const credText = `Email/Login: ${assignedAccount.login}\nPassword   : ${assignedAccount.password}`;
-            accountSection = `
+            deliverySection = `
               <div class="section-title">Detail Akun Diserahkan</div>
               <div class="credential-box">
                 <div class="credential-box-head">
@@ -771,11 +790,11 @@ dialog#order-modal::backdrop{background:rgba(25,16,38,.5);backdrop-filter:blur(6
                     Salin Akun
                   </button>
                 </div>
-                <pre id="cred-text">${credText}</pre>
+                <pre id="cred-text">${escapeHtml(credText)}</pre>
               </div>
             `;
           } else {
-            accountSection = `
+            deliverySection = `
               <div class="section-title">Detail Akun Diserahkan</div>
               <div style="padding: 14px 18px; background: #fffbeb; color: #92400e; border: 1px solid #fde68a; border-radius: 12px; font-size: .86rem; font-weight: 600; display: flex; align-items: center; gap: 8px">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
@@ -785,19 +804,17 @@ dialog#order-modal::backdrop{background:rgba(25,16,38,.5);backdrop-filter:blur(6
           }
         }
 
-        const statusLabel = order.status === 'paid' ? 'PAID / LUNAS' : order.status === 'pending' ? 'PENDING' : order.status.toUpperCase();
-
         modalContent.innerHTML = `
           <div class="modal-section">
             <span class="section-title">Info Transaksi</span>
             <div class="detail-grid">
               <div class="detail-item">
                 <label>Nama Pembeli</label>
-                <span>${order.customer_name}</span>
+                <span>${escapeHtml(order.customer_name)}</span>
               </div>
               <div class="detail-item">
                 <label>Email Pembeli</label>
-                <span>${order.customer_email}</span>
+                <span>${escapeHtml(order.customer_email)}</span>
               </div>
               <div class="detail-item">
                 <label>Waktu Transaksi</label>
@@ -805,7 +822,7 @@ dialog#order-modal::backdrop{background:rgba(25,16,38,.5);backdrop-filter:blur(6
               </div>
               <div class="detail-item">
                 <label>Referensi QRIS</label>
-                <span style="font-family:monospace;font-size:.84rem">${payment?.reference_id || '—'}</span>
+                <span style="font-family:monospace;font-size:.84rem">${escapeHtml(payment?.reference_id || '—')}</span>
               </div>
             </div>
           </div>
@@ -819,7 +836,7 @@ dialog#order-modal::backdrop{background:rgba(25,16,38,.5);backdrop-filter:blur(6
             </div>
           </div>
 
-          ${accountSection}
+          ${deliverySection}
         `;
 
         document.getElementById('copy-cred-btn')?.addEventListener('click', () => {

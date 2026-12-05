@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import { getSupabaseAdmin } from '../../../lib/supabase';
 import { ADMIN_ACCESS_COOKIE, getSupabaseAuth } from '../../../lib/admin-auth';
+import { getDigiflazzStatus } from '../../../lib/digiflazz';
 
 async function isAuthenticated(request: Request): Promise<boolean> {
   const cookieHeader = request.headers.get('cookie') || '';
@@ -71,7 +72,9 @@ export const GET: APIRoute = async ({ request, url }) => {
 
       return Response.json({
         order,
-        items: items ?? [],
+        items: (items ?? []).map((item) => item.digiflazz_sku?.trim()
+          ? { ...item, topupStatus: getDigiflazzStatus(item.digiflazz_status) }
+          : item),
         payment: payment ?? null,
         assignedAccount
       });

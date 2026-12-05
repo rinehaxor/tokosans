@@ -1,8 +1,10 @@
 import type { APIRoute } from 'astro';
 import { getProduct } from '../../lib/products';
-import { getProductPackages } from '../../lib/packages';
+import { getDefaultProductPackage, getProductPackages, isTopupPackage } from '../../lib/packages';
 import { getSupabaseAdmin } from '../../lib/supabase';
 import { createTokopayQris } from '../../lib/tokopay';
+import { isDigiflazzConfigured } from '../../lib/digiflazz';
+import { getTopupDestination, parseTopupDestination } from '../../lib/topup-destination';
 
 export const POST: APIRoute = async ({ request, redirect }) => {
   try {
@@ -16,13 +18,13 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     const selected = productPackages.find((item) => item.id === packageId && item.active);
     if (!selected) return new Response('Paket tidak tersedia.', { status: 400 });
 
-    // Produk top up Digiflazz: tanpa stok akun, wajib punya nomor tujuan (User ID game)
-    const isTopup = Boolean(selected.digiflazz_sku);
-    const customerNo = String(form.get('customer_no') ?? '').replace(/\s+/g, '');
+    const isTopup = isTopupPackage(selected);
+    let customerNo: string | undefined;
     if (isTopup) {
-      if (!customerNo) return new Response(`${selected.customer_no_label || 'User ID'} wajib diisi untuk paket ini.`, { status: 400 });
-      // Terima format "12345678", "12345678(2345)" (Mobile Legends: user(zone)), "GID-123" dsb.
-      if (!/^[A-Za-z0-9()._-]{4,32}$/.test(customerNo)) return new Response('Format nomor tujuan tidak valid. Isi User ID game tanpa spasi (contoh Mobile Legends: 12345678(2345)).', { status: 400 });
+      if (!isDigiflazzConfigured()) return new Response('Top up sedang tidak tersedia.', { status: 503 });
+      const destination = parseTopupDestination(getTopupDestination(baseProduct, selected), form);
+      if (destination.error) return new Response(destination.error, { status: 400 });
+      customerNo = destination.customerNo;
     }
 
     const db = getSupabaseAdmin();
@@ -31,8 +33,8 @@ export const POST: APIRoute = async ({ request, redirect }) => {
       const [{ data: inventory }, { data: accounts, error: accountError }] = await Promise.all([db.from('inventory').select('active').eq('product_id', baseProduct.id).maybeSingle(), accountQuery]);
       if (accountError) throw accountError;
       if (inventory && !inventory.active) return new Response('Produk sedang tidak tersedia.', { status: 409 });
-      const defaultPackage = productPackages.find((item) => item.active) ?? selected;
-      const isLegacyDefaultPackage = defaultPackage.id === packageId;
+      const defaultPackage = getDefaultProductPackage(baseProduct, productPackages.filter((item) => !isTopupPackage(item)));
+      const isLegacyDefaultPackage = defaultPackage?.id === packageId;
       const matchingAccounts = (accounts ?? []).filter((account) => account.package_id === packageId || (isLegacyDefaultPackage && account.package_id === null));
       if (matchingAccounts.length < 1) {
         console.warn('Checkout package unavailable', {
@@ -50,8 +52,11 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     if (orderError || !order) throw orderError ?? new Error('Order gagal dibuat.');
 
     const orderItemPayload: Record<string, unknown> = { order_id: order.id, product_id: baseProduct.id, product_name: `${baseProduct.name} · ${selected.duration}`, price: selected.price, quantity: 1 };
-    if (selected.digiflazz_sku) orderItemPayload.digiflazz_sku = selected.digiflazz_sku;
-    if (customerNo) orderItemPayload.customer_no = customerNo;
+    if (isTopup) {
+      orderItemPayload.digiflazz_sku = selected.digiflazz_sku?.trim();
+      orderItemPayload.customer_no = customerNo;
+      orderItemPayload.digiflazz_last_attempt_at = null;
+    }
     const { error: itemError } = await db.from('order_items').insert(orderItemPayload);
     if (itemError) {
       if (isTopup) console.error('[Topup] Gagal simpan data top up — pastikan migrasi supabase/migrations/digiflazz-topup.sql sudah dijalankan di Supabase:', itemError.message ?? itemError);

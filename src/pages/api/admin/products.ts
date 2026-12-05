@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { getSupabaseAdmin } from '../../../lib/supabase';
 import { getProduct } from '../../../lib/products';
 import { getCategories } from '../../../lib/categories';
+import { isTopupDestinationFormat, type TopupDestinationFormat } from '../../../lib/topup-destination';
 
 const text = (value: FormDataEntryValue | null) => String(value ?? '').trim();
 
@@ -26,15 +27,35 @@ export const POST: APIRoute = async ({ request }) => {
     const price = Number(form.get('price'));
     const rawOriginalPrice = form.get('original_price');
     const original_price = rawOriginalPrice && !isNaN(Number(rawOriginalPrice)) && Number(rawOriginalPrice) > 0 ? Number(rawOriginalPrice) : null;
-    let packages: Array<{ name?: string; duration?: string; price?: number; active?: boolean; digiflazz_sku?: string; requires_customer_no?: boolean; customer_no_label?: string }> = [];
+    let packages: Array<{ id?: string | null; name?: string; duration?: string; price?: number; active?: boolean; digiflazz_sku?: string; customer_no_label?: string; customer_no_format?: TopupDestinationFormat | null }> = [];
     try { packages = JSON.parse(text(form.get('packages') || '[]')); } catch { return Response.json({ message: 'Format paket tidak valid.' }, { status: 400 }); }
-    if (!Array.isArray(packages) || packages.some((item) => !String(item.name ?? '').trim() || !String(item.duration ?? '').trim() || !Number.isInteger(Number(item.price)) || Number(item.price) <= 0)) return Response.json({ message: 'Lengkapi nama, durasi, dan harga setiap paket.' }, { status: 400 });
+    if (!Array.isArray(packages) || packages.some((item) => typeof item?.name !== 'string' || !item.name.trim() || typeof item.duration !== 'string' || !item.duration.trim() || !Number.isInteger(Number(item.price)) || Number(item.price) <= 0)) return Response.json({ message: 'Lengkapi nama, durasi, dan harga setiap paket.' }, { status: 400 });
+    if (packages.some((item) => item.customer_no_format != null && !isTopupDestinationFormat(item.customer_no_format))) {
+      return Response.json({ message: 'Format tujuan top up tidak valid.' }, { status: 400 });
+    }
     const active = form.get('active') === 'on';
     const categories = await getCategories();
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || !name || !categories.some((item) => item.name === category) || !duration || !description || !Number.isInteger(price) || price <= 0) {
       return Response.json({ message: 'Data produk tidak valid.' }, { status: 400 });
     }
     const db = getSupabaseAdmin();
+    const usesManualFormat = packages.some((item) => String(item.digiflazz_sku ?? '').trim() && item.customer_no_format);
+    const packageTable = db.from('product_packages');
+    const packageQuery = usesManualFormat ? packageTable.select('id,customer_no_format') : packageTable.select('*');
+    const { data: existingPackages, error: existingPackagesError } = await packageQuery.eq('product_id', id).order('created_at');
+    if (existingPackagesError) {
+      if (usesManualFormat && existingPackagesError.code === '42703') {
+        return Response.json({ message: 'Jalankan ulang migrasi Digiflazz di Supabase untuk menyimpan format tujuan per paket.' }, { status: 409 });
+      }
+      throw existingPackagesError;
+    }
+    const currentPackages = existingPackages ?? [];
+    const packagesById = new Map(currentPackages.map((item) => [item.id, item]));
+    const usesPackageIds = packages.some((item) => Object.hasOwn(item, 'id'));
+    const ids = packages.flatMap((item) => item.id ? [item.id] : []);
+    if (new Set(ids).size !== ids.length || ids.some((packageId) => !packagesById.has(packageId))) {
+      return Response.json({ message: 'Paket tidak ditemukan atau tercantum lebih dari sekali. Muat ulang halaman produk.' }, { status: 400 });
+    }
     const image = form.get('image');
     let imageUrl: string | undefined;
     if (image instanceof File && image.size > 0) {
@@ -47,30 +68,31 @@ export const POST: APIRoute = async ({ request }) => {
     const productPayload = { id, name, category, duration, price, original_price, description, terms, icon, badge, active, updated_at: new Date().toISOString() };
     const { error: productError } = await db.from('products').upsert(productPayload);
     if (productError) throw productError;
-    const { data: existingPackages, error: existingPackagesError } = await db.from('product_packages').select('id').eq('product_id', id).order('created_at');
-    if (existingPackagesError) throw existingPackagesError;
-    const packageRows = packages.map((item) => {
+    const keptPackageIds = new Set<string>();
+    for (const [index, item] of packages.entries()) {
+      const existing = usesPackageIds ? packagesById.get(item.id ?? '') : currentPackages[index];
+      if (existing) keptPackageIds.add(existing.id);
       const sku = String(item.digiflazz_sku ?? '').trim();
-      const requiresCustomerNo = sku ? item.requires_customer_no === true : false;
-      return {
+      const customerFormat = sku
+        ? (item.customer_no_format === undefined ? existing?.customer_no_format : item.customer_no_format)
+        : null;
+      const packageRow = {
         product_id: id,
         name: item.name!.trim(),
         duration: item.duration!.trim(),
         price: Number(item.price),
         active: item.active !== false,
         digiflazz_sku: sku || null,
-        requires_customer_no: requiresCustomerNo,
-        customer_no_label: requiresCustomerNo ? (String(item.customer_no_label ?? '').trim() || 'User ID') : (String(item.customer_no_label ?? '').trim() || null),
+        requires_customer_no: Boolean(sku),
+        customer_no_label: String(item.customer_no_label ?? '').trim() || (sku ? 'ID atau nomor tujuan' : 'User ID'),
+        ...(customerFormat || existing?.customer_no_format ? { customer_no_format: customerFormat ?? null } : {}),
       };
-    });
-    for (const [index, packageRow] of packageRows.entries()) {
-      const existingId = existingPackages?.[index]?.id;
-      const { error: packageError } = existingId
-        ? await db.from('product_packages').update({ ...packageRow, updated_at: new Date().toISOString() }).eq('id', existingId)
+      const { error: packageError } = existing
+        ? await db.from('product_packages').update({ ...packageRow, updated_at: new Date().toISOString() }).eq('id', existing.id).eq('product_id', id)
         : await db.from('product_packages').insert(packageRow);
       if (packageError) throw packageError;
     }
-    const removedPackages = (existingPackages ?? []).slice(packageRows.length).map((item) => item.id);
+    const removedPackages = currentPackages.filter((item) => !keptPackageIds.has(item.id)).map((item) => item.id);
     if (removedPackages.length) {
       const { error: deactivateError } = await db.from('product_packages').update({ active: false, updated_at: new Date().toISOString() }).in('id', removedPackages);
       if (deactivateError) throw deactivateError;
